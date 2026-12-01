@@ -54,6 +54,10 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 
 ![Demonstração do dashboard de observabilidade](docs/images/observability-demo.gif)
 
+**Portal: aba Observabilidade com alertas ativos, links das ferramentas e o dashboard do Grafana embutido** (aqui com o Processor parado, para gerar alertas)
+
+![Demonstração da aba Observabilidade do portal](docs/images/portal-observability-demo.gif)
+
 ## Início rápido
 
 Pré-requisitos: Docker Desktop com Docker Compose. O .NET 9 SDK e o Python 3 só são necessários para rodar testes localmente.
@@ -114,7 +118,7 @@ flowchart LR
 | **Processor** | Consome `raw-events`, valida o contrato, enriquece (`processed_at`, `processor_id`) e publica em `processed-events`. | 5000 |
 | **Aggregator** | Consome `processed-events`, persiste evento e totais de forma idempotente e serve a API (inclusive a consulta ao data lake). | 5001 |
 | **DataLake** | Consome `datalake-events` e grava um objeto por evento no S3. | – |
-| **Front-end** | Interface de consulta com duas abas, Desenvolvedor e Data lake (React + Vite, servida por nginx com proxy para a API). | 3000 |
+| **Front-end** | Interface de consulta com três abas, Desenvolvedor, Data lake e Observabilidade (React + Vite, servida por nginx com proxy para a API). | 3000 |
 | **Prometheus / Grafana / Alertmanager** | Coleta de métricas, dashboard provisionado e roteamento de alertas. | 9090 / 3001 / 9093 |
 | **Jaeger** | Recebe os traces (OTLP) e mostra o caminho de um evento pelos três serviços. | 16686 |
 | **LocalStack** | SQS, DynamoDB e S3 locais, provisionados por `init-aws.sh`. | 4566 |
@@ -194,10 +198,11 @@ curl -H "X-Api-Key: dev-api-key" http://localhost:5001/metrics/jean-dev/summary
 
 ### Front-end
 
-Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`, com duas abas:
+Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`, com três abas:
 
 - **Desenvolvedor:** busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados".
 - **Data lake:** consulta os eventos do S3 por período, desenvolvedor e métrica, com totais por métrica e a lista dos eventos. Os dados de exemplo são de 2026-05-19; há um atalho na tela para preencher esse dia.
+- **Observabilidade:** alertas ativos (lidos do Alertmanager a cada 15 s), links para Grafana, Jaeger, Prometheus e Alertmanager, e o dashboard do Grafana embutido (`GF_SECURITY_ALLOW_EMBEDDING`, acesso anônimo como Viewer). O nginx expõe `/alertmanager/*` apenas para leitura (GET). Os links e o iframe usam `localhost` no navegador, então fora do ambiente local seria preciso ajustar esses endereços.
 
 O nginx encaminha `/api/*` ao Aggregator e injeta a `X-Api-Key`, de modo que a chave não vai para o navegador. Isso não autentica quem acessa o front-end; só protege a API contra acesso direto. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
 
@@ -299,7 +304,7 @@ dotnet test src/DeveloperMetricsPipeline.sln
 
 Os 49 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3, a API key e a consulta a ele (filtros, totais, limites).
 
-O front-end tem 8 testes (Vitest + Testing Library) para o cliente da API e a aba "Data lake". Exigem Node 18+:
+O front-end tem 11 testes (Vitest + Testing Library) para o cliente da API e as abas "Data lake" e "Observabilidade". Exigem Node 18+:
 
 ```bash
 cd src/frontend && npm install && npm test
@@ -352,7 +357,7 @@ docs/             # imagens da demonstração e script que as gera
 
 Cada serviço segue a mesma organização: `Internal/Domain` (modelo e regras), `Internal/Application` (casos de uso e abstrações) e `Internal/Infrastructure` (SQS, DynamoDB, S3).
 
-Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar).
+Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar; aceita escolher demos, por exemplo `portal-observability`, que para e reinicia o Processor).
 
 ## Limitações e próximos passos
 

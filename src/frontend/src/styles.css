@@ -119,3 +119,12 @@ th { color: var(--brand-blue); }
 .lake-form button:disabled { opacity: 0.6; cursor: wait; }
 .hint { font-size: 0.85rem; color: #666; margin: 8px 0 24px; }
 .link { background: none; border: 0; padding: 0; color: var(--brand-blue); text-decoration: underline; cursor: pointer; font-size: inherit; }
+
+.info.ok { color: #1b7a3a; }
+.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.alert { display: flex; gap: 12px; padding: 10px 12px; border-left: 4px solid #d9a400; background: #fff8e1; border-radius: 4px; }
+.alert.critical { border-left-color: #c62828; background: #fdecea; }
+.links { display: flex; gap: 12px; flex-wrap: wrap; }
+.links a { padding: 8px 14px; border: 1px solid var(--brand-blue); border-radius: 6px; color: var(--brand-blue); text-decoration: none; font-weight: 600; }
+.links a:hover { background: var(--brand-blue); color: #fff; }
+.dashboard { width: 100%; height: 640px; border: 0; }
