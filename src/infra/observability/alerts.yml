@@ -1,0 +1,45 @@
+groups:
+  - name: developer-metrics-pipeline
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Serviço {{ $labels.job }} fora do ar"
+          description: "O Prometheus não consegue coletar métricas de {{ $labels.instance }} há mais de 30s."
+
+      - alert: MessagesInDeadLetterQueue
+        expr: sqs_queue_messages{queue=~".*-dlq"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mensagens na DLQ {{ $labels.queue }}"
+          description: "Há {{ $value }} mensagem(ns) em {{ $labels.queue }}. Investigue a causa e reenvie com src/scripts/redrive-dlq.sh."
+
+      - alert: QueueBacklog
+        expr: sqs_queue_messages{queue!~".*-dlq"} > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fila {{ $labels.queue }} acumulando mensagens"
+          description: "A fila {{ $labels.queue }} tem {{ $value }} mensagens há mais de 5 minutos; os consumidores podem estar lentos ou parados."
+
+      - alert: AggregatorPersistenceFailures
+        expr: increase(aggregator_events_total{outcome="failure"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Aggregator falhando ao persistir eventos"
+          description: "{{ $value }} falha(s) de persistência nos últimos 5 minutos."
+
+      - alert: DataLakeDeliveryFailures
+        expr: increase(aggregator_datalake_publish_failures_total[5m]) > 0 or increase(datalake_events_total{outcome="failure"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Falhas ao entregar eventos ao data lake"
+          description: "Há falhas ao publicar ou gravar eventos no data lake nos últimos 5 minutos; esses eventos não são reconciliados automaticamente."

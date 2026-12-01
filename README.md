@@ -33,11 +33,11 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 
 - Ingestão por SQS, com validação do contrato e enriquecimento dos eventos.
 - Processamento concorrente (workers configuráveis) com retry e backoff exponencial.
-- Dead-letter queues (DLQ) para mensagens que falham repetidamente.
+- Dead-letter queues (DLQ) para mensagens que falham repetidamente, com script de reenvio (redrive).
 - Idempotência por `event_id`: entregas duplicadas não alteram os totais.
 - Agregação por desenvolvedor no DynamoDB e API REST (Swagger).
 - Encerramento gracioso: o trabalho já aceito é concluído antes de parar.
-- Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus e Grafana.
+- Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus, Grafana e regras de alerta.
 - CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
 
 ## Demonstração
@@ -79,28 +79,31 @@ docker compose down
 
 ## Arquitetura
 
+**Fluxo de dados**
+
 ```mermaid
 flowchart LR
-    SEED["Seed / produtores"] -->|eventos brutos| RAW[("SQS raw-events")]
+    SEED["Seed / produtores"] -->|eventos brutos| RAW[("SQS<br/>raw-events")]
     RAW --> PROC["Processor<br/>valida e enriquece"]
-    PROC -->|eventos válidos| PRCQ[("SQS processed-events")]
-    RAW -. "3 falhas" .-> RAWDLQ[("raw-events-dlq")]
-    PRCQ --> AGG["Aggregator<br/>idempotência e agregação"]
-    PRCQ -. "3 falhas" .-> PRCDLQ[("processed-events-dlq")]
+    PROC --> PRCQ[("SQS<br/>processed-events")]
+    PRCQ --> AGG["Aggregator<br/>idempotência, agregação e API"]
     AGG -->|transação| DDB[("DynamoDB<br/>events + developer_summary")]
-    AGG -->|"evento novo (melhor esforço)"| LAKEQ[("SQS datalake-events")]
-    LAKEQ --> LAKE["DataLake worker"]
+    AGG -->|"evento novo<br/>(melhor esforço)"| LAKEQ[("SQS<br/>datalake-events")]
+    LAKEQ --> LAKE["DataLake"]
     LAKE --> S3[("S3<br/>events/dt=AAAA-MM-DD/")]
-    S3 -. "leitura (GET /lake/events)" .-> AGG
-    LAKEQ -. "3 falhas" .-> LAKEDLQ[("datalake-events-dlq")]
-    AGG --> API["API REST /metrics"]
-    UI["Front-end React + nginx"] -->|/api| API
-    PROM["Prometheus"] -. scrape /metrics .-> PROC
-    PROM -.-> AGG
-    PROM -.-> LAKE
-    GRAF["Grafana"] --> PROM
+    S3 -. "GET /lake/events" .-> AGG
+    UI["Front-end<br/>React + nginx"] -->|"/api"| AGG
+    RAW & PRCQ & LAKEQ -. "3 falhas" .-> DLQ[("DLQs")]
+    DLQ -. "redrive-dlq.sh" .-> RAW
 ```
 
+**Observabilidade**
+
+```mermaid
+flowchart LR
+    PROC["Processor"] & AGG["Aggregator"] & LAKE["DataLake"] -. "/metrics" .-> PROM["Prometheus<br/>métricas e alertas"]
+    PROM --> GRAF["Grafana<br/>dashboard"]
+```
 ### Componentes
 
 | Componente | Responsabilidade | Porta local |
@@ -133,7 +136,7 @@ flowchart LR
 
 - **At-least-once + idempotência:** o SQS pode entregar duas vezes; a gravação do evento e a atualização dos totais acontecem em uma transação DynamoDB condicionada a `attribute_not_exists(event_id)`. Uma duplicata não altera os totais.
 - **Recuperação de `last_activity`:** esse campo é atualizado depois da transação. Se a atualização falhar, a mensagem é repetida e o Aggregator usa o evento já persistido (não o conteúdo da duplicata) para reparar a data.
-- **Retry e DLQ:** falhas reagendam a mensagem com backoff exponencial (5s, 10s, 20s... até 300s) via `ChangeMessageVisibility`; após 3 recebimentos, o SQS move a mensagem para a DLQ.
+- **Retry e DLQ:** falhas reagendam a mensagem com backoff exponencial (5s, 10s, 20s... até 300s) via `ChangeMessageVisibility`; após 3 recebimentos, o SQS move a mensagem para a DLQ. Depois de corrigir a causa, o script [`src/scripts/redrive-dlq.sh`](src/scripts/redrive-dlq.sh) devolve as mensagens à fila de origem (ver [Reprocessar a DLQ](#reprocessar-a-dlq)).
 - **Encerramento gracioso:** os serviços têm até 45s para terminar o que já aceitaram; o Compose espera até 60s (`stop_grace_period`) antes de forçar a parada.
 
 ## Decisões e trade-offs
@@ -144,10 +147,10 @@ flowchart LR
 | **Idempotência por transação condicional no DynamoDB** | Garante exatidão dos totais mesmo com entrega duplicada, sem coordenação externa. | Custo de uma transação por evento; exige a atualização reparável de `last_activity`. |
 | **DynamoDB** (`events` + `developer_summary`) | Leitura por chave em tempo constante para a API; modelo simples. | Não serve para consultas analíticas amplas, por isso existe o data lake. |
 | **Totais pré-agregados** na escrita | A leitura do resumo é O(1). | A média de review depende de contadores auxiliares (`review_time_total`, `review_event_count`). |
-| **Retry por visibilidade + DLQ do SQS** | Backoff sem infraestrutura extra; nada se perde. | A DLQ exige reprocesso manual; o backoff é aproximado pelo SQS. |
+| **Retry por visibilidade + DLQ do SQS** | Backoff sem infraestrutura extra; nada se perde. | O reprocesso da DLQ é manual (script, sem automação); o backoff é aproximado pelo SQS. |
 | **Data lake assíncrono e de melhor esforço** | Falha no lake não derruba o fluxo principal; o caminho analítico fica desacoplado. | Se a publicação falhar, o evento não chega ao lake (sem reconciliação automática). |
 | **S3 em JSON Lines particionado por data, um objeto por evento** | Simples, legível e idempotente (chave = `event_id`). | Muitos arquivos pequenos; em produção, usar lotes/Firehose e Parquet. |
-| **Métricas Prometheus + Grafana** | Padrão aberto, simples de executar local, dashboard versionado. | Sem traces e sem agregação de logs (logs ficam em JSON no stdout). |
+| **Métricas Prometheus + Grafana** | Padrão aberto, simples de executar local, dashboard e regras de alerta versionados. | Alertas só aparecem no Prometheus (sem Alertmanager, ou seja, sem notificação); sem traces e sem agregação de logs (logs ficam em JSON no stdout). |
 | **Consulta ao data lake pela API, sem Athena** | Permite explorar o lake na demo, sem expor credenciais ao navegador nem depender de serviços AWS fora do LocalStack gratuito. | A API lista e lê os objetos da partição um a um: só serve para volumes pequenos, por isso o período é limitado a 31 dias. Em produção, o mesmo endpoint consultaria o Athena sobre Parquet. |
 | **Front-end com proxy nginx** | Sem CORS e sem expor a URL do backend ao navegador. | Mais um container; o front-end é opcional. |
 | **LocalStack** | Ambiente reproduzível, sem conta AWS. | Diferenças pontuais em relação à AWS real (por exemplo, timing do SQS). |
@@ -210,6 +213,30 @@ Os três serviços expõem métricas Prometheus em `/metrics`. O Grafana (`http:
 
 Também há métricas HTTP da API e de runtime .NET. O painel "Mensagens em DLQs" fica vermelho a partir de uma mensagem, indicando eventos que precisam de investigação. Os logs permanecem em JSON no stdout de cada container.
 
+### Alertas
+
+As regras ficam em [`src/infra/observability/alerts.yml`](src/infra/observability/alerts.yml) e podem ser vistas em http://localhost:9090/alerts.
+
+| Alerta | Condição | Severidade |
+|---|---|---|
+| `ServiceDown` | Serviço sem responder ao scrape por mais de 30s. | critical |
+| `MessagesInDeadLetterQueue` | Qualquer DLQ com mensagens por mais de 1 minuto. | warning |
+| `QueueBacklog` | Fila principal com mais de 100 mensagens por mais de 5 minutos. | warning |
+| `AggregatorPersistenceFailures` | Falhas de persistência nos últimos 5 minutos. | warning |
+| `DataLakeDeliveryFailures` | Falha ao publicar ou gravar no data lake nos últimos 5 minutos. | warning |
+
+Sem Alertmanager, os alertas não geram notificação; em produção, ele encaminharia para e-mail, Slack ou PagerDuty.
+
+### Reprocessar a DLQ
+
+Depois de corrigir a causa das falhas, devolva as mensagens da DLQ à fila de origem (por exemplo, `raw-events-dlq` para `raw-events`):
+
+```bash
+docker compose exec -T localstack bash /scripts/redrive-dlq.sh raw-events-dlq
+```
+
+O script aceita um segundo argumento com o máximo de mensagens (padrão 1000) e só remove a mensagem da DLQ depois que o reenvio foi aceito. Mensagens inválidas, como os eventos sem `value` do seed, voltam para a DLQ depois de 3 tentativas: o reprocesso só resolve falhas que já foram corrigidas.
+
 ## Data lake
 
 Os eventos persistidos alimentam um data lake em S3 para análise histórica:
@@ -249,7 +276,7 @@ dotnet test src/DeveloperMetricsPipeline.sln
 
 Os 37 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake e a consulta a ele (filtros, totais, limites).
 
-O **teste de integração** exercita o fluxo real (SQS → Processor → Aggregator → DynamoDB → API → S3), duplicatas com conteúdo diferente e as DLQs. Suba uma stack limpa e execute:
+O **teste de integração** exercita o fluxo real (SQS → Processor → Aggregator → DynamoDB → API → S3), duplicatas com conteúdo diferente, as DLQs e o reprocesso de uma mensagem pela DLQ. Suba uma stack limpa e execute:
 
 ```bash
 docker compose up --build -d
@@ -283,7 +310,7 @@ src/
     DataLake/     # exportação para S3
   frontend/       # React + Vite + nginx
   infra/          # LocalStack (init-aws.sh) e observabilidade (Prometheus, Grafana)
-  scripts/        # seed de eventos
+  scripts/        # seed de eventos e redrive de DLQ
   tests/          # testes unitários (.NET) e de integração (Python)
 docs/             # imagens da demonstração e script que as gera
 ```
@@ -296,7 +323,7 @@ Para regenerar os GIFs: `pip install playwright pillow && python -m playwright i
 
 - Se a publicação para o data lake falhar, não há reconciliação automática do evento.
 - A consulta ao data lake lê objeto por objeto e filtra em memória (período máximo de 31 dias); em escala, deve passar a usar Athena sobre Parquet.
-- DLQs exigem reprocesso manual; um job de redrive seria um próximo passo.
+- O reprocesso da DLQ é manual; um redrive automático (ou o `StartMessageMoveTask` do SQS na AWS real) seria um próximo passo.
 - Um objeto por evento no S3 não escala para grandes volumes; usar lotes (Firehose) e Parquet, com Glue e Athena.
 - Sem autenticação na API e sem traces distribuídos (OpenTelemetry) nem agregação de logs.
-- Alertas (por exemplo, DLQ acima de zero) ainda não estão configurados no Prometheus.
+- Alertas sem Alertmanager: aparecem no Prometheus, mas não notificam ninguém.

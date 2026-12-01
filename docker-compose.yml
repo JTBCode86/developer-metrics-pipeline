@@ -61,6 +61,7 @@ services:
       - "9090:9090"
     volumes:
       - ./src/infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./src/infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
     depends_on:
       - processor-service
       - aggregator-service
