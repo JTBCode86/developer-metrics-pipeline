@@ -6,6 +6,7 @@ using Processor.Internal.Infrastructure.Queue;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(45));
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Services.AddDefaultAWSOptions(builder.Configuration.GetAWSOptions());

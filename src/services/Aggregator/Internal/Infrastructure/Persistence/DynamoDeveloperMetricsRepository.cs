@@ -70,11 +70,27 @@ namespace Aggregator.Internal.Infrastructure.Persistence
             }
             catch (TransactionCanceledException exception) when (IsDuplicateEvent(exception))
             {
-                await UpdateLastActivityAsync(ev, cancellationToken);
+                var existingEvent = await _dynamoDb.GetItemAsync(new GetItemRequest
+                {
+                    TableName = _eventsTableName,
+                    Key = new Dictionary<string, AttributeValue>
+                    {
+                        ["event_id"] = new AttributeValue { S = ev.EventId }
+                    },
+                    ConsistentRead = true
+                }, cancellationToken);
+
+                if (!existingEvent.IsItemSet)
+                    throw new InvalidOperationException($"Evento duplicado {ev.EventId} não encontrado na tabela de eventos.", exception);
+
+                await UpdateLastActivityAsync(
+                    existingEvent.Item["developer_id"].S,
+                    DateTime.Parse(existingEvent.Item["timestamp"].S, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                    cancellationToken);
                 return true;
             }
 
-            await UpdateLastActivityAsync(ev, cancellationToken);
+            await UpdateLastActivityAsync(ev.DeveloperId, ev.Timestamp, cancellationToken);
             return false;
         }
 
@@ -143,7 +159,7 @@ namespace Aggregator.Internal.Infrastructure.Persistence
             return summary;
         }
 
-        private async Task UpdateLastActivityAsync(ProcessedEvent ev, CancellationToken cancellationToken)
+        private async Task UpdateLastActivityAsync(string developerId, DateTime timestamp, CancellationToken cancellationToken)
         {
             try
             {
@@ -152,7 +168,7 @@ namespace Aggregator.Internal.Infrastructure.Persistence
                     TableName = _summaryTableName,
                     Key = new Dictionary<string, AttributeValue>
                     {
-                        ["developer_id"] = new AttributeValue { S = ev.DeveloperId }
+                        ["developer_id"] = new AttributeValue { S = developerId }
                     },
                     UpdateExpression = "SET last_activity = :activity",
                     ConditionExpression = "attribute_not_exists(last_activity) OR last_activity < :activity",
@@ -160,7 +176,7 @@ namespace Aggregator.Internal.Infrastructure.Persistence
                     {
                         [":activity"] = new AttributeValue
                         {
-                            S = ev.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
+                            S = timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
                         }
                     }
                 }, cancellationToken);
@@ -216,7 +232,8 @@ namespace Aggregator.Internal.Infrastructure.Persistence
 
         private static bool IsDuplicateEvent(TransactionCanceledException exception)
         {
-            return exception.CancellationReasons?.Any(reason => reason.Code == "ConditionalCheckFailed") == true;
+            return exception.CancellationReasons is { Count: > 0 }
+                && exception.CancellationReasons[0].Code == "ConditionalCheckFailed";
         }
     }
 }
