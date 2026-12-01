@@ -11,11 +11,17 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Processor.Internal.Application;
 using Processor.Internal.Domain;
+using Prometheus;
 
 namespace Processor.Internal.Infrastructure.Queue
 {
     public class Worker : BackgroundService
     {
+        private static readonly Counter EventsTotal = Metrics.CreateCounter(
+            "processor_events_total", "Eventos brutos tratados pelo Processor.", "outcome");
+        private static readonly Histogram ProcessingSeconds = Metrics.CreateHistogram(
+            "processor_event_processing_seconds", "Duração do processamento de um evento bruto.");
+
         private readonly IAmazonSQS _sqsClient;
         private readonly ILogger<Worker> _logger;
         private readonly EventProcessorService _processorService;
@@ -110,6 +116,7 @@ namespace Processor.Internal.Infrastructure.Queue
             await foreach (var message in reader.ReadAllAsync())
             {
                 string? eventId = null;
+                using var timer = ProcessingSeconds.NewTimer();
 
                 try
                 {
@@ -128,10 +135,12 @@ namespace Processor.Internal.Infrastructure.Queue
 
                     await _sqsClient.SendMessageAsync(processedQueueUrl, publishBody, CancellationToken.None);
                     await _sqsClient.DeleteMessageAsync(rawQueueUrl, message.ReceiptHandle, CancellationToken.None);
+                    EventsTotal.WithLabels("success").Inc();
                     _logger.LogInformation("Evento {EventId} processado.", eventId);
                 }
                 catch (Exception ex)
                 {
+                    EventsTotal.WithLabels("failure").Inc();
                     var receiveCount = GetReceiveCount(message);
                     var delaySeconds = Math.Min(5 * Math.Pow(2, receiveCount - 1), 300);
                     _logger.LogWarning(

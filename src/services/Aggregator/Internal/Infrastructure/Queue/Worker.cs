@@ -1,5 +1,6 @@
 using Aggregator.Internal.Application;
 using Aggregator.Internal.Domain;
+using Aggregator.Observability;
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using System.Text.Json;
@@ -79,6 +80,7 @@ namespace Aggregator.Internal.Infrastructure.Queue
 
                     var wasAlreadyProcessed = await _processProcessedEvent.ExecuteAsync(ev, CancellationToken.None);
                     await _sqsClient.DeleteMessageAsync(queueUrl, message.ReceiptHandle, CancellationToken.None);
+                    AggregatorMetrics.Events.WithLabels(wasAlreadyProcessed ? "duplicate" : "persisted").Inc();
 
                     if (wasAlreadyProcessed)
                         _logger.LogInformation("Evento duplicado {EventId} ignorado com segurança.", ev.EventId);
@@ -87,6 +89,7 @@ namespace Aggregator.Internal.Infrastructure.Queue
                 }
                 catch (Exception ex)
                 {
+                    AggregatorMetrics.Events.WithLabels("failure").Inc();
                     var receiveCount = GetReceiveCount(message);
                     var delaySeconds = (int)Math.Min(5 * Math.Pow(2, receiveCount - 1), 300);
                     _logger.LogError(

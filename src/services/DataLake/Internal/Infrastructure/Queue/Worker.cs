@@ -1,11 +1,15 @@
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using DataLake.Internal.Application;
+using Prometheus;
 
 namespace DataLake.Internal.Infrastructure.Queue
 {
     public class Worker : BackgroundService
     {
+        private static readonly Counter EventsTotal = Metrics.CreateCounter(
+            "datalake_events_total", "Eventos gravados (ou que falharam) no data lake.", "outcome");
+
         private readonly IAmazonSQS _sqsClient;
         private readonly WriteEventToDataLakeUseCase _writeEvent;
         private readonly ILogger<Worker> _logger;
@@ -66,10 +70,12 @@ namespace DataLake.Internal.Infrastructure.Queue
                 {
                     var key = await _writeEvent.ExecuteAsync(message.Body, CancellationToken.None);
                     await _sqsClient.DeleteMessageAsync(queueUrl, message.ReceiptHandle, CancellationToken.None);
+                    EventsTotal.WithLabels("written").Inc();
                     _logger.LogInformation("Evento gravado no data lake: {Key}.", key);
                 }
                 catch (Exception ex)
                 {
+                    EventsTotal.WithLabels("failure").Inc();
                     var receiveCount = GetReceiveCount(message);
                     var delaySeconds = (int)Math.Min(5 * Math.Pow(2, receiveCount - 1), 300);
                     _logger.LogError(

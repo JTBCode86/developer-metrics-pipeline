@@ -57,6 +57,15 @@ Exemplo:
 curl http://localhost:5001/metrics/jean-dev/summary
 ```
 
+## Observabilidade
+
+Os três serviços expõem métricas Prometheus em `/metrics` (porta 8080 do container). O Compose sobe Prometheus e Grafana com dashboard provisionado:
+
+- Grafana: `http://localhost:3001` (acesso anônimo, apenas para ambiente local) — dashboard "Developer Metrics Pipeline".
+- Prometheus: `http://localhost:9090`.
+
+Métricas principais: `processor_events_total{outcome}`, `processor_event_processing_seconds`, `aggregator_events_total{outcome=persisted|duplicate|failure}`, `aggregator_datalake_publish_failures_total`, `datalake_events_total{outcome}`, `sqs_queue_messages{queue}` (inclui as DLQs, lido a cada 15s pelo Aggregator), além de métricas HTTP da API e de runtime .NET. O dashboard mostra serviços no ar, mensagens em DLQs, vazão por serviço, filas, latência do Processor e da API. Os logs continuam em JSON no stdout de cada container.
+
 ## Data lake (opcional)
 
 Além do caminho operacional (DynamoDB), os eventos persistidos alimentam um data lake em S3 para análise histórica:

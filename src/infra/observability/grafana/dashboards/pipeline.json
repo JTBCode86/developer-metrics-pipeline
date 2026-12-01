@@ -1,0 +1,70 @@
+{
+  "uid": "developer-metrics-pipeline",
+  "title": "Developer Metrics Pipeline",
+  "tags": ["pipeline"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Serviços no ar",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(up)", "refId": "A" }]
+    },
+    {
+      "id": 2, "type": "stat", "title": "Mensagens em DLQs",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [
+        { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }, "overrides": [] },
+      "targets": [{ "expr": "sum(sqs_queue_messages{queue=~\".*-dlq\"})", "refId": "A" }]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Falhas ao publicar no data lake",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(aggregator_datalake_publish_failures_total)", "refId": "A" }]
+    },
+    {
+      "id": 4, "type": "stat", "title": "Eventos persistidos",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(aggregator_events_total{outcome=\"persisted\"})", "refId": "A" }]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Vazão por serviço (eventos/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (outcome) (rate(processor_events_total[1m]))", "legendFormat": "processor {{outcome}}", "refId": "A" },
+        { "expr": "sum by (outcome) (rate(aggregator_events_total[1m]))", "legendFormat": "aggregator {{outcome}}", "refId": "B" },
+        { "expr": "sum by (outcome) (rate(datalake_events_total[1m]))", "legendFormat": "datalake {{outcome}}", "refId": "C" }
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Mensagens por fila (inclui DLQs)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sqs_queue_messages", "legendFormat": "{{queue}}", "refId": "A" }]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Latência do Processor (p95)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(processor_event_processing_seconds_bucket[1m])))", "legendFormat": "p95", "refId": "A" }]
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "API: requisições/s e latência p95",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (code) (rate(http_requests_received_total{job=\"aggregator\"}[1m]))", "legendFormat": "HTTP {{code}}", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"aggregator\"}[1m])))", "legendFormat": "p95 (s)", "refId": "B" }
+      ]
+    }
+  ]
+}

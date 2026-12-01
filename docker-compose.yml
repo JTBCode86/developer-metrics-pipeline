@@ -54,6 +54,37 @@ services:
     networks:
       - metrics_network
 
+  prometheus:
+    container_name: metrics-prometheus
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./src/infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - processor-service
+      - aggregator-service
+      - datalake-service
+    networks:
+      - metrics_network
+
+  grafana:
+    container_name: metrics-grafana
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - ./src/infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./src/infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - metrics_network
+
   frontend:
     container_name: metrics-frontend
     build:
