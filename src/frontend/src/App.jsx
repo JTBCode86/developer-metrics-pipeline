@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fetchDeveloper } from './api.js';
+import LakeQuery from './LakeQuery.jsx';
 
 const METRIC_LABELS = {
   commits: 'Commits',
@@ -21,6 +22,7 @@ function Card({ label, value }) {
 export default function App() {
   const [developerId, setDeveloperId] = useState('');
   const [state, setState] = useState({ status: 'idle' });
+  const [tab, setTab] = useState('developer');
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -46,6 +48,29 @@ export default function App() {
       </header>
 
       <main className="container">
+        <nav className="tabs" role="tablist">
+          <button
+            role="tab"
+            aria-selected={tab === 'developer'}
+            className={tab === 'developer' ? 'active' : ''}
+            onClick={() => setTab('developer')}
+          >
+            Desenvolvedor
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'lake'}
+            className={tab === 'lake' ? 'active' : ''}
+            onClick={() => setTab('lake')}
+          >
+            Data lake
+          </button>
+        </nav>
+
+        {tab === 'lake' && <LakeQuery />}
+
+        {tab === 'developer' && (
+          <>
         <form className="search" onSubmit={handleSubmit}>
           <input
             value={developerId}
@@ -101,6 +126,8 @@ export default function App() {
                 </table>
               </div>
             </section>
+          </>
+        )}
           </>
         )}
       </main>

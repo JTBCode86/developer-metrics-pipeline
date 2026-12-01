@@ -114,6 +114,7 @@ services:
       - DatabaseSettings__EventsTableName=events
       - DatabaseSettings__DeveloperSummaryTableName=developer_summary
       - QueueSettings__DataLakeEventsQueueName=datalake-events
+      - DataLakeSettings__BucketName=developer-metrics-datalake
     depends_on:
       localstack:
         condition: service_healthy

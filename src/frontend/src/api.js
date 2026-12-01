@@ -13,3 +13,16 @@ export async function fetchDeveloper(developerId) {
   ]);
   return { summary, events: events ?? [] };
 }
+
+export async function fetchLake({ from, to, developerId, metricType }) {
+  const params = new URLSearchParams({ from, to });
+  if (developerId) params.set('developer_id', developerId);
+  if (metricType) params.set('metric_type', metricType);
+
+  const response = await fetch(`/api/lake/events?${params}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message ?? `Falha na API (HTTP ${response.status})`);
+  }
+  return response.json();
+}
