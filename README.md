@@ -151,7 +151,7 @@ flowchart LR
 | **DynamoDB** (`events` + `developer_summary`) | Leitura por chave em tempo constante para a API; modelo simples. | Não serve para consultas analíticas amplas, por isso existe o data lake. |
 | **Totais pré-agregados** na escrita | A leitura do resumo é O(1). | A média de review depende de contadores auxiliares (`review_time_total`, `review_event_count`). |
 | **Retry por visibilidade + DLQ do SQS** | Backoff sem infraestrutura extra; nada se perde. | O reprocesso da DLQ é manual (script, sem automação); o backoff é aproximado pelo SQS. |
-| **Data lake assíncrono e de melhor esforço** | Falha no lake não derruba o fluxo principal; o caminho analítico fica desacoplado. | Se a publicação falhar, o evento não chega ao lake (sem reconciliação automática). |
+| **Data lake assíncrono e de melhor esforço** | Falha no lake não derruba o fluxo principal; o caminho analítico fica desacoplado. | Se a publicação falhar, o evento não chega ao lake até a reconciliação manual (`POST /lake/reconcile`). |
 | **S3 em JSON Lines particionado por data, um objeto por evento** | Simples, legível e idempotente (chave = `event_id`). | Muitos arquivos pequenos; em produção, usar lotes/Firehose e Parquet. |
 | **Métricas Prometheus + Grafana** | Padrão aberto, simples de executar local, dashboard e regras de alerta versionados. | Alertas só aparecem no Prometheus (sem Alertmanager, ou seja, sem notificação); sem traces e sem agregação de logs (logs ficam em JSON no stdout). |
 | **Consulta ao data lake pela API, sem Athena** | Permite explorar o lake na demo, sem expor credenciais ao navegador nem depender de serviços AWS fora do LocalStack gratuito. | A API lista e lê os objetos da partição um a um: só serve para volumes pequenos, por isso o período é limitado a 31 dias. Em produção, o mesmo endpoint consultaria o Athena sobre Parquet. |
@@ -171,9 +171,10 @@ Exposta pelo Aggregator em `http://localhost:5001`.
 | GET | `/metrics/{developer_id}/summary` | Totais de commits e PRs, média de review, eventos processados e última atividade. `404` se não houver dados. |
 | GET | `/health` | Verifica a fila SQS e as tabelas DynamoDB (`503` se indisponível). |
 | GET | `/lake/events?from=&to=&developer_id=&metric_type=` | Consulta o data lake: totais por métrica e os eventos mais recentes do período. Ver [Data lake](#data-lake). |
+| POST | `/lake/reconcile?from=&to=&dry_run=` | Republica no data lake os eventos do período que existem no DynamoDB, mas faltam no S3. Ver [Reconciliação](#reconciliação). |
 | GET | `/metrics` | Métricas Prometheus do serviço. |
 
-As rotas `/metrics/{developer_id}`, `/metrics/{developer_id}/summary` e `/lake/events` exigem o cabeçalho `X-Api-Key` (`401` sem ele). `/health` e `/metrics` ficam abertas, para sondas e para o Prometheus.
+As rotas `/metrics/{developer_id}`, `/metrics/{developer_id}/summary` `/lake/events` e `/lake/reconcile` exigem o cabeçalho `X-Api-Key` (`401` sem ele). `/health` e `/metrics` ficam abertas, para sondas e para o Prometheus.
 
 ```bash
 curl -H "X-Api-Key: dev-api-key" http://localhost:5001/metrics/jean-dev/summary
@@ -279,13 +280,23 @@ O serviço lê cada partição `dt=` do período e filtra em memória, o que bas
 
 Na AWS real, o AWS Glue catalogaria as partições e o Athena consultaria os dados.
 
+### Reconciliação
+
+Como a publicação para o lake é de melhor esforço, `POST /lake/reconcile?from=&to=&dry_run=` compara os eventos do DynamoDB com os objetos do S3 no período (até 31 dias) e republica os que faltam. A chave do objeto é determinística, então o reenvio é idempotente. Com `dry_run=true` apenas informa o que faltaria.
+
+```bash
+curl -X POST -H "X-Api-Key: dev-api-key" "http://localhost:5001/lake/reconcile?from=2026-05-19&to=2026-05-19&dry_run=true"
+```
+
+A resposta traz `events_in_database`, `events_in_lake`, `missing`, `republished` e `failed`. Retorna `409` se o data lake estiver desabilitado, `400` para parâmetros inválidos e `503` em falha de acesso. A varredura usa `Scan` no DynamoDB, adequada à demonstração; em escala, prefira um índice por data ou DynamoDB Streams.
+
 ## Testes e CI
 
 ```bash
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-Os 45 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3, a API key e a consulta a ele (filtros, totais, limites).
+Os 49 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3, a API key e a consulta a ele (filtros, totais, limites).
 
 O front-end tem 8 testes (Vitest + Testing Library) para o cliente da API e a aba "Data lake". Exigem Node 18+:
 
@@ -344,7 +355,7 @@ Para regenerar os GIFs: `pip install playwright pillow && python -m playwright i
 
 ## Limitações e próximos passos
 
-- Se a publicação para o data lake falhar, não há reconciliação automática do evento.
+- Se a publicação para o data lake falhar, a reconciliação é manual (`POST /lake/reconcile`), não automática.
 - A consulta ao data lake lê objeto por objeto e filtra em memória (período máximo de 31 dias); em escala, deve passar a usar Athena sobre Parquet.
 - O reprocesso da DLQ é manual; um redrive automático (ou o `StartMessageMoveTask` do SQS na AWS real) seria um próximo passo.
 - Um objeto por evento no S3 não escala para grandes volumes; usar lotes (Firehose) e Parquet, com Glue e Athena.
