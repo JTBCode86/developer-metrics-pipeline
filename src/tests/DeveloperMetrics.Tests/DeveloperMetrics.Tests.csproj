@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\services\Aggregator\Aggregator.csproj" />
     <ProjectReference Include="..\..\services\Processor\Processor.csproj" />
+    <ProjectReference Include="..\..\services\DataLake\DataLake.csproj" />
   </ItemGroup>
 
   <ItemGroup>

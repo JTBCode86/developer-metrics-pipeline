@@ -9,7 +9,7 @@ services:
     ports:
       - "4566:4566"
     environment:
-      - SERVICES=sqs,dynamodb
+      - SERVICES=sqs,dynamodb,s3
       - AWS_DEFAULT_REGION=us-east-1
     volumes:
       - ./src/infra/localstack:/etc/localstack/init/ready.d
@@ -21,7 +21,9 @@ services:
           awslocal sqs get-queue-url --queue-name raw-events >/dev/null 2>&1 &&
           awslocal sqs get-queue-url --queue-name processed-events >/dev/null 2>&1 &&
           awslocal dynamodb describe-table --table-name events >/dev/null 2>&1 &&
-          awslocal dynamodb describe-table --table-name developer_summary >/dev/null 2>&1
+          awslocal dynamodb describe-table --table-name developer_summary >/dev/null 2>&1 &&
+          awslocal sqs get-queue-url --queue-name datalake-events >/dev/null 2>&1 &&
+          awslocal s3api head-bucket --bucket developer-metrics-datalake >/dev/null 2>&1
       interval: 5s
       timeout: 15s
       retries: 12
@@ -80,6 +82,26 @@ services:
       - QueueSettings__ProcessedEventsQueueName=processed-events
       - DatabaseSettings__EventsTableName=events
       - DatabaseSettings__DeveloperSummaryTableName=developer_summary
+      - QueueSettings__DataLakeEventsQueueName=datalake-events
+    depends_on:
+      localstack:
+        condition: service_healthy
+    networks:
+      - metrics_network
+
+  datalake-service:
+    container_name: metrics-datalake
+    stop_grace_period: 60s
+    build:
+      context: .
+      dockerfile: src/services/DataLake/Dockerfile
+    environment:
+      - AWS__ServiceURL=http://localstack:4566
+      - AWS__Region=us-east-1
+      - AWS_ACCESS_KEY_ID=mock_key
+      - AWS_SECRET_ACCESS_KEY=mock_secret
+      - QueueSettings__DataLakeEventsQueueName=datalake-events
+      - DataLakeSettings__BucketName=developer-metrics-datalake
     depends_on:
       localstack:
         condition: service_healthy

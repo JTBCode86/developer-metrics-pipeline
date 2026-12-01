@@ -6,15 +6,43 @@ namespace Aggregator.Internal.Application
     {
         private readonly IDeveloperMetricsRepository _repository;
 
-        public ProcessProcessedEventUseCase(IDeveloperMetricsRepository repository)
+        private readonly IDataLakePublisher? _dataLakePublisher;
+        private readonly ILogger<ProcessProcessedEventUseCase>? _logger;
+
+        public ProcessProcessedEventUseCase(
+            IDeveloperMetricsRepository repository,
+            IDataLakePublisher? dataLakePublisher = null,
+            ILogger<ProcessProcessedEventUseCase>? logger = null)
         {
             _repository = repository;
+            _dataLakePublisher = dataLakePublisher;
+            _logger = logger;
         }
 
-        public Task<bool> ExecuteAsync(ProcessedEvent ev, CancellationToken cancellationToken)
+        public async Task<bool> ExecuteAsync(ProcessedEvent ev, CancellationToken cancellationToken)
         {
             Validate(ev);
-            return _repository.PersistIfNewAsync(ev, cancellationToken);
+            var wasAlreadyProcessed = await _repository.PersistIfNewAsync(ev, cancellationToken);
+            if (!wasAlreadyProcessed)
+                await PublishToDataLakeAsync(ev);
+
+            return wasAlreadyProcessed;
+        }
+
+        // O data lake é secundário: uma falha aqui não pode afetar o fluxo principal.
+        private async Task PublishToDataLakeAsync(ProcessedEvent ev)
+        {
+            if (_dataLakePublisher is null)
+                return;
+
+            try
+            {
+                await _dataLakePublisher.PublishAsync(ev, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogWarning(exception, "Evento {EventId} não foi enviado ao data lake.", ev.EventId);
+            }
         }
 
         private static void Validate(ProcessedEvent ev)

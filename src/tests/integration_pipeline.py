@@ -62,6 +62,16 @@ def duplicate_was_logged(event_id):
     return any(event_id in line and "duplicado" in line for line in result.stdout.splitlines())
 
 
+def datalake_object(event_id):
+    key = f"events/dt=2025-01-01/{event_id}.jsonl"
+    result = subprocess.run(
+        ["docker", "compose", "exec", "-T", "localstack", "awslocal", "s3", "cp",
+         f"s3://developer-metrics-datalake/{key}", "-"],
+        capture_output=True, text=True,
+    )
+    return json.loads(result.stdout) if result.returncode == 0 and result.stdout.strip() else None
+
+
 def main():
     wait_for("API healthy", lambda: (get_json("/health") or {}).get("status") == "Healthy")
 
@@ -92,6 +102,10 @@ def main():
     assert summary["avg_review_time_minutes"] == 30, summary
     assert len(get_json(f"/metrics/{developer}")) == 4
 
+    wait_for("event written to the S3 data lake", lambda: datalake_object(event_id) is not None)
+    lake_event = datalake_object(event_id)
+    assert lake_event["developer_id"] == developer and lake_event["value"] == 7, lake_event
+
     send("processed-events", dict(
         base, event_id=event_id, developer_id=other_developer, metric_type="commits",
         value=100, timestamp="2025-02-01T10:00:00Z",
@@ -100,6 +114,7 @@ def main():
     wait_for("changed duplicate ignored", lambda: duplicate_was_logged(event_id))
     assert get_json(f"/metrics/{developer}/summary") == summary
     assert get_json(f"/metrics/{other_developer}/summary") is None
+    assert datalake_object(event_id)["developer_id"] == developer
 
     send("processed-events", dict(
         base, event_id=str(uuid.uuid4()), metric_type="invalid", value=1,

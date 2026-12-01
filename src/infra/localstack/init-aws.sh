@@ -18,6 +18,16 @@ echo "-> Criando fila: processed-events (com Redrive Policy para DLQ)"
 awslocal sqs create-queue --queue-name processed-events \
   --attributes '{"RedrivePolicy": "{\"deadLetterTargetArn\":\"arn:aws:sqs:us-east-1:000000000000:processed-events-dlq\",\"maxReceiveCount\":\"3\"}"}'
 
+echo "-> Criando fila: datalake-events-dlq"
+awslocal sqs create-queue --queue-name datalake-events-dlq
+
+echo "-> Criando fila: datalake-events (com Redrive Policy para DLQ)"
+awslocal sqs create-queue --queue-name datalake-events \
+  --attributes '{"RedrivePolicy": "{\"deadLetterTargetArn\":\"arn:aws:sqs:us-east-1:000000000000:datalake-events-dlq\",\"maxReceiveCount\":\"3\"}"}'
+
+echo "-> Criando bucket S3: developer-metrics-datalake"
+awslocal s3 mb s3://developer-metrics-datalake
+
 # 2. Criar Tabelas no DynamoDB
 echo "-> Criando tabela DynamoDB: events"
 if ! awslocal dynamodb describe-table --table-name events >/dev/null 2>&1; then
