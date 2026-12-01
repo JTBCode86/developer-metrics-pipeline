@@ -70,6 +70,7 @@ O LocalStack cria filas, DLQs, tabelas e bucket e carrega 20 mensagens de exempl
 | API / Swagger | http://localhost:5001 / http://localhost:5001/swagger |
 | Grafana | http://localhost:3001 |
 | Prometheus | http://localhost:9090 |
+| Alertmanager | http://localhost:9093 |
 | Jaeger (traces) | http://localhost:16686 |
 
 Para encerrar e limpar containers e rede:
@@ -114,7 +115,7 @@ flowchart LR
 | **Aggregator** | Consome `processed-events`, persiste evento e totais de forma idempotente e serve a API (inclusive a consulta ao data lake). | 5001 |
 | **DataLake** | Consome `datalake-events` e grava um objeto por evento no S3. | – |
 | **Front-end** | Interface de consulta com duas abas, Desenvolvedor e Data lake (React + Vite, servida por nginx com proxy para a API). | 3000 |
-| **Prometheus / Grafana** | Coleta de métricas e dashboard provisionado. | 9090 / 3001 |
+| **Prometheus / Grafana / Alertmanager** | Coleta de métricas, dashboard provisionado e roteamento de alertas. | 9090 / 3001 / 9093 |
 | **Jaeger** | Recebe os traces (OTLP) e mostra o caminho de um evento pelos três serviços. | 16686 |
 | **LocalStack** | SQS, DynamoDB e S3 locais, provisionados por `init-aws.sh`. | 4566 |
 
@@ -153,7 +154,7 @@ flowchart LR
 | **Retry por visibilidade + DLQ do SQS** | Backoff sem infraestrutura extra; nada se perde. | O reprocesso da DLQ é manual (script, sem automação); o backoff é aproximado pelo SQS. |
 | **Data lake assíncrono e de melhor esforço** | Falha no lake não derruba o fluxo principal; o caminho analítico fica desacoplado. | Se a publicação falhar, o evento não chega ao lake até a reconciliação manual (`POST /lake/reconcile`). |
 | **S3 em JSON Lines particionado por data, um objeto por evento** | Simples, legível e idempotente (chave = `event_id`). | Muitos arquivos pequenos; em produção, usar lotes/Firehose e Parquet. |
-| **Métricas Prometheus + Grafana** | Padrão aberto, simples de executar local, dashboard e regras de alerta versionados. | Alertas só aparecem no Prometheus (sem Alertmanager, ou seja, sem notificação); sem traces e sem agregação de logs (logs ficam em JSON no stdout). |
+| **Métricas Prometheus + Grafana** | Padrão aberto, simples de executar local, dashboard e regras de alerta versionados. | Alertas só chegam a um receptor de demonstração (sem Slack ou e-mail reais); sem traces e sem agregação de logs (logs ficam em JSON no stdout). |
 | **Consulta ao data lake pela API, sem Athena** | Permite explorar o lake na demo, sem expor credenciais ao navegador nem depender de serviços AWS fora do LocalStack gratuito. | A API lista e lê os objetos da partição um a um: só serve para volumes pequenos, por isso o período é limitado a 31 dias. Em produção, o mesmo endpoint consultaria o Athena sobre Parquet. |
 | **Front-end com proxy nginx** | Sem CORS e sem expor a URL do backend ao navegador. | Mais um container; o front-end é opcional. |
 | **LocalStack** | Ambiente reproduzível, sem conta AWS. | Diferenças pontuais em relação à AWS real (por exemplo, timing do SQS). |
@@ -231,7 +232,7 @@ As regras ficam em [`src/infra/observability/alerts.yml`](src/infra/observabilit
 | `AggregatorPersistenceFailures` | Falhas de persistência nos últimos 5 minutos. | warning |
 | `DataLakeDeliveryFailures` | Falha ao publicar ou gravar no data lake nos últimos 5 minutos. | warning |
 
-Sem Alertmanager, os alertas não geram notificação; em produção, ele encaminharia para e-mail, Slack ou PagerDuty.
+O Alertmanager ([`alertmanager.yml`](src/infra/observability/alertmanager.yml)) agrupa os alertas e os envia por webhook ao container `alert-receiver`, que apenas os registra nos logs (`docker compose logs alert-receiver`). Os alertas ativos aparecem em http://localhost:9093. Em produção, basta trocar o receptor por e-mail, Slack ou PagerDuty.
 
 ### Traces distribuídos
 
@@ -361,4 +362,4 @@ Para regenerar os GIFs: `pip install playwright pillow && python -m playwright i
 - Um objeto por evento no S3 não escala para grandes volumes; usar lotes (Firehose) e Parquet, com Glue e Athena.
 - Sem agregação de logs; os traces cobrem os saltos entre serviços, mas não as chamadas ao DynamoDB e ao S3 (sem instrumentação do AWS SDK).
 - Autenticação por API key única e compartilhada, sem usuários, papéis nem rotação; em produção, usar OIDC/JWT e TLS.
-- Alertas sem Alertmanager: aparecem no Prometheus, mas não notificam ninguém.
+- Alertas notificam apenas um receptor de demonstração (webhook que registra em log); não há Slack, e-mail ou PagerDuty configurados.
