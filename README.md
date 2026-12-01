@@ -6,6 +6,8 @@
 
 Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de produtividade de desenvolvedores (commits, pull requests e tempo de review). Escrito em **C# / .NET 9** e executado localmente com **Docker Compose** e **LocalStack** (SQS, DynamoDB e S3).
 
+> **Requisitos do case:** [src/case-entrevista-desenvolvedor-pleno.md](src/case-entrevista-desenvolvedor-pleno.md)
+>
 > **Nota:** o case sugere Go; este projeto foi implementado em C# por acordo com a área.
 
 ## Sumário
@@ -25,7 +27,7 @@ Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de pr
 
 ## Visão geral
 
-O pipeline recebe eventos brutos em uma fila, valida e enriquece cada um, agrega os totais por desenvolvedor e os disponibiliza por API REST e por uma interface web. Os eventos também alimentam um data lake para análise histórica.
+Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-pleno.md](src/case-entrevista-desenvolvedor-pleno.md). O pipeline recebe eventos brutos em uma fila, valida e enriquece cada um, agrega os totais por desenvolvedor e os disponibiliza por API REST e por uma interface web. Os eventos também alimentam um data lake para análise histórica.
 
 ### Funcionalidades
 
