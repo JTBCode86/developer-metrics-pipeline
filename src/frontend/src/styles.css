@@ -1,0 +1,83 @@
+:root {
+  --brand-orange: #ec7000;
+  --brand-blue: #003399;
+  --bg: #f5f5f5;
+  --text: #333333;
+  --border: #e0e0e0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#root { min-height: 100vh; display: flex; flex-direction: column; }
+
+.header {
+  background: var(--brand-blue);
+  color: #fff;
+  padding: 16px 32px;
+  border-bottom: 4px solid var(--brand-orange);
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.header h1 { margin: 0; font-size: 1.4rem; }
+.header span { opacity: 0.85; font-size: 0.9rem; }
+
+.container { flex: 1; width: 100%; max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
+
+.search { display: flex; gap: 8px; margin-bottom: 24px; }
+.search input {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 1rem;
+}
+.search input:focus { outline: 2px solid var(--brand-orange); border-color: transparent; }
+.search button {
+  background: var(--brand-orange);
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 24px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.search button:hover:not(:disabled) { filter: brightness(0.92); }
+.search button:disabled { opacity: 0.6; cursor: wait; }
+
+.info { text-align: center; color: #666; }
+.info.error { color: #b00020; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.card {
+  background: #fff;
+  border-radius: 8px;
+  border-top: 3px solid var(--brand-orange);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.card-label { font-size: 0.8rem; color: #666; }
+.card-value { font-size: 1.3rem; color: var(--brand-blue); }
+
+.panel { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+.panel h2 { margin: 0 0 12px; font-size: 1.1rem; color: var(--brand-blue); }
+
+.table-wrapper { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { color: var(--brand-blue); }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
+
+.footer { text-align: center; padding: 16px; font-size: 0.8rem; color: #666; }
