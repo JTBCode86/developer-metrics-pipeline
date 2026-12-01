@@ -32,12 +32,12 @@ class Recorder:
             self.snap()
             time.sleep(step)
 
-    def save(self, name, frame_ms, colors=128):
+    def save(self, name, frame_ms, colors=128, dither=Image.Dither.FLOYDSTEINBERG, disposal=2):
         OUT.mkdir(parents=True, exist_ok=True)
-        frames = [f.quantize(colors=colors, method=Image.Quantize.MEDIANCUT) for f in self.frames]
+        frames = [f.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=dither) for f in self.frames]
         frames[0].save(
             OUT / name, save_all=True, append_images=frames[1:],
-            duration=frame_ms, loop=0, optimize=True, disposal=2,
+            duration=frame_ms, loop=0, optimize=True, disposal=disposal,
         )
         print(f"{name}: {len(frames)} frames")
 
@@ -152,17 +152,36 @@ def portal_observability_demo(browser):
         subprocess.run(["docker", "compose", "start", "processor-service"], check=True, capture_output=True)
 
 
+def flow_demo(browser):
+    """Animação do fluxo de um evento; não precisa da stack no ar."""
+    page = browser.new_page(viewport={"width": 1200, "height": 660})
+    rec = Recorder(page)
+    page.goto((pathlib.Path(__file__).resolve().parent / "flow.html").as_uri())
+    duration = page.evaluate("window.DURATION")
+    step = 0.15
+    t = 0.0
+    while t < duration:
+        page.evaluate(f"setT({t})")
+        rec.snap()
+        t += step
+    rec.snap(hold=6)
+    rec.frames = [frame.resize((900, 495), Image.LANCZOS) for frame in rec.frames]
+    rec.save("flow-demo.gif", frame_ms=int(step * 1000), colors=48, dither=Image.Dither.NONE, disposal=1)
+    page.close()
+
+
 DEMOS = {
     "frontend": frontend_demo,
     "datalake": datalake_demo,
     "observability": observability_demo,
     "portal-observability": portal_observability_demo,
+    "flow": flow_demo,
 }
 
 if __name__ == "__main__":
     import sys
 
-    selected = sys.argv[1:] or [name for name in DEMOS if name != "portal-observability"] + ["portal-observability"]
+    selected = sys.argv[1:] or [name for name in DEMOS if name not in ("portal-observability",)] + ["portal-observability"]
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for name in selected:

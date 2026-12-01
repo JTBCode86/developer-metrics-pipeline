@@ -86,6 +86,12 @@ docker compose down
 
 ## 🧩 Arquitetura
 
+**Fluxo de um evento (animação)**
+
+![Fluxo de um evento pelo pipeline](docs/images/flow-demo.gif)
+
+O evento válido (laranja) entra pela fila `raw-events`, é validado pelo Processor, agregado e gravado no DynamoDB e, por fim, entregue ao data lake no S3. O evento inválido (vermelho) é rejeitado e vai para a `raw-events-dlq`.
+
 **Fluxo de dados**
 
 ```mermaid
@@ -366,7 +372,7 @@ docs/             # imagens da demonstração e script que as gera
 
 Cada serviço segue a mesma organização: `Internal/Domain` (modelo e regras), `Internal/Application` (casos de uso e abstrações) e `Internal/Infrastructure` (SQS, DynamoDB, S3).
 
-Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar; aceita escolher demos, por exemplo `portal-observability`, que para e reinicia o Processor).
+Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar; aceita escolher demos, por exemplo `portal-observability`, que para e reinicia o Processor). O GIF do fluxo (`python docs/demo/capture.py flow`) não precisa da stack no ar.
 
 ### Infraestrutura como código (Terraform)
 
