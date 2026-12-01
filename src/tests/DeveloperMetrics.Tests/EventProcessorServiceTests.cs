@@ -1,6 +1,7 @@
 ﻿using Xunit;
+using Processor.Internal.Application;
 using Processor.Internal.Domain;
-using Aggregator.Internal.Services;
+using Aggregator.Internal.Domain;
 
 namespace DeveloperMetrics.Tests
 {
@@ -16,60 +17,109 @@ namespace DeveloperMetrics.Tests
         [Fact]
         public void Validate_Should_Return_True_When_Event_Is_Valid()
         {
-            // Arrange
-            var rawEvent = new RawEvent { DeveloperId = "jean-dev", MetricType = "commit" };
-
-            // Act
+            var rawEvent = ValidEvent();
             var (isValid, _) = _service.Validate(rawEvent);
-
-            // Assert
             Assert.True(isValid);
         }
 
         [Theory]
-        [InlineData("", "commit")] // DeveloperId vazio
-        [InlineData("jean-dev", "")] // MetricType vazio
-        public void Validate_Should_Return_False_When_Required_Fields_Are_Missing(string devId, string metric)
+        [InlineData("", "commits")]
+        [InlineData("jean-dev", "")]
+        [InlineData("jean-dev", "commit")]
+        public void Validate_Should_Return_False_When_Required_Fields_Are_Missing_Or_Invalid(string devId, string metric)
         {
-            // Arrange
-            var rawEvent = new RawEvent { DeveloperId = devId, MetricType = metric };
-
-            // Act
+            var rawEvent = ValidEvent();
+            rawEvent.DeveloperId = devId;
+            rawEvent.MetricType = metric;
             var (isValid, _) = _service.Validate(rawEvent);
-
-            // Assert
             Assert.False(isValid);
+        }
+
+        [Fact]
+        public void Validate_Should_Reject_Invalid_Event_Id()
+        {
+            var rawEvent = ValidEvent();
+            rawEvent.EventId = "not-a-uuid";
+
+            Assert.False(_service.Validate(rawEvent).isValid);
+        }
+
+        [Theory]
+        [InlineData(-1, "commits")]
+        [InlineData(1441, "review_time_minutes")]
+        [InlineData(double.NaN, "commits")]
+        public void Validate_Should_Reject_Invalid_Values(double value, string metricType)
+        {
+            var rawEvent = ValidEvent();
+            rawEvent.Value = value;
+            rawEvent.MetricType = metricType;
+
+            Assert.False(_service.Validate(rawEvent).isValid);
+        }
+
+        [Fact]
+        public void Validate_Should_Reject_Missing_Or_Future_Timestamp()
+        {
+            var missingTimestamp = ValidEvent();
+            missingTimestamp.Timestamp = default;
+            var futureTimestamp = ValidEvent();
+            futureTimestamp.Timestamp = DateTime.UtcNow.AddMinutes(1);
+
+            Assert.False(_service.Validate(missingTimestamp).isValid);
+            Assert.False(_service.Validate(futureTimestamp).isValid);
         }
 
         [Fact]
         public void Transform_Should_Map_Values_Correctly()
         {
-            // Arrange
-            var rawEvent = new RawEvent { DeveloperId = "jean-dev", Value = 10 };
+            var rawEvent = ValidEvent();
+            rawEvent.Value = 10;
             var instanceId = "test-instance";
 
-            // Act
             var processed = _service.Transform(rawEvent, instanceId);
 
-            // Assert
             Assert.Equal("jean-dev", processed.DeveloperId);
             Assert.Equal(10, processed.Value);
             Assert.Equal("test-instance", processed.ProcessorId);
         }
 
         [Theory]
-        [InlineData("commit", "total_commits")]
-        [InlineData("pull_request", "total_pull_requests")]
-        public void Aggregator_Should_Map_To_Correct_Category(string metricType, string expectedCategory)
+        [InlineData("commits", "total_commits")]
+        [InlineData("pull_requests", "total_pull_requests")]
+        [InlineData("review_time_minutes", "review_time_total")]
+        public void Aggregator_Should_Map_To_Correct_Summary_Attribute(string metricType, string expectedAttribute)
         {
-            // Arrange
-            var ev = new ProcessedEvent { MetricType = metricType };
+            Assert.Equal(expectedAttribute, AggregatorLogic.GetSummaryAttribute(metricType));
+        }
 
-            // Act
-            string category = AggregatorLogic.DetermineCategory(ev.MetricType);
+        [Fact]
+        public void DeveloperSummary_Should_Aggregate_Review_Average_And_Latest_Activity()
+        {
+            var summary = new DeveloperSummary();
+            var earlierActivity = DateTime.UtcNow.AddMinutes(-2);
+            var laterActivity = DateTime.UtcNow.AddMinutes(-1);
 
-            // Assert
-            Assert.Equal(expectedCategory, category);
+            summary.UpdateMetrics("review_time_minutes", 30, laterActivity);
+            summary.UpdateMetrics("review_time_minutes", 60, earlierActivity);
+            summary.UpdateMetrics("commits", 2, earlierActivity);
+
+            Assert.Equal(90, summary.ReviewTimeTotal);
+            Assert.Equal(2, summary.ReviewEventCount);
+            Assert.Equal(45, summary.AvgReviewTimeMinutes);
+            Assert.Equal(3, summary.EventsProcessed);
+            Assert.Equal(laterActivity, summary.LastActivity);
+        }
+
+        private static RawEvent ValidEvent()
+        {
+            return new RawEvent
+            {
+                EventId = Guid.NewGuid().ToString(),
+                DeveloperId = "jean-dev",
+                MetricType = "commits",
+                Value = 1,
+                Timestamp = DateTime.UtcNow
+            };
         }
     }
 }

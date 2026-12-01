@@ -1,36 +1,31 @@
-﻿using Amazon.DynamoDBv2.DataModel;
-using System;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace Processor.Internal.Domain
 {
-    [DynamoDBTable("events")]
     public class ProcessedEvent
     {
-        [DynamoDBHashKey]
         [JsonPropertyName("event_id")]
         public string EventId { get; set; } = string.Empty;
         
-        [DynamoDBProperty]
         [JsonPropertyName("developer_id")]
         public string DeveloperId { get; set; } = string.Empty;
         
-        [DynamoDBProperty]
         [JsonPropertyName("metric_type")]
         public string MetricType { get; set; } = string.Empty;
         
-        [DynamoDBProperty]
         [JsonPropertyName("value")]
         public double Value { get; set; }
-        [DynamoDBProperty]
+
+        [JsonPropertyName("repository")]
         public string Repository { get; set; } = string.Empty;
-        [DynamoDBProperty]
+
+        [JsonPropertyName("timestamp")]
         public DateTime Timestamp { get; set; }
 
-        // Campos de enriquecimento (Metadados de auditoria)
-        [DynamoDBProperty]
+        [JsonPropertyName("processed_at")]
         public DateTime ProcessedAt { get; set; }
-        [DynamoDBProperty]
+
+        [JsonPropertyName("processor_id")]
         public string ProcessorId { get; set; } = string.Empty;
     }
 }

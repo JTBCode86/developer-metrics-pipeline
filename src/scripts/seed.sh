@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 echo "========================================================================"
 echo "🚀 Iniciando Carga de Testes (Seed) para Fila SQS: raw-events"
