@@ -16,6 +16,8 @@ builder.Services.AddDefaultAWSOptions(builder.Configuration.GetAWSOptions());
 builder.Services.AddAWSService<IAmazonDynamoDB>();
 builder.Services.AddAWSService<IAmazonSQS>();
 builder.Services.AddSingleton<IDeveloperMetricsRepository, DynamoDeveloperMetricsRepository>();
+if (builder.Configuration.GetValue("DataLake:Enabled", true))
+    builder.Services.AddSingleton<IDataLakePublisher, SqsDataLakePublisher>();
 builder.Services.AddSingleton<ProcessProcessedEventUseCase>();
 builder.Services.AddSingleton<GetDeveloperEventsUseCase>();
 builder.Services.AddSingleton<GetDeveloperSummaryUseCase>();

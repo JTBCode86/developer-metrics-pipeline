@@ -57,6 +57,21 @@ Exemplo:
 curl http://localhost:5001/metrics/jean-dev/summary
 ```
 
+## Data lake (opcional)
+
+Além do caminho operacional (DynamoDB), os eventos persistidos alimentam um data lake em S3 para análise histórica:
+
+1. Depois de persistir um evento **novo**, o Aggregator o publica na fila `datalake-events` (com DLQ `datalake-events-dlq`). A publicação é de melhor esforço: se falhar, apenas registra um aviso e o fluxo principal segue. Duplicatas não são publicadas. Para desligar, use `DataLake__Enabled=false`.
+2. O serviço `DataLake` consome a fila e grava uma linha JSON em `s3://developer-metrics-datalake/events/dt=AAAA-MM-DD/{event_id}.jsonl`, particionando pela data do evento (UTC). Como a chave é o `event_id`, reprocessar um evento sobrescreve o mesmo objeto, sem duplicar. Falhas têm retry com backoff e, após 3 tentativas, vão para a DLQ.
+
+Para listar os objetos no LocalStack:
+
+```bash
+docker compose exec localstack awslocal s3 ls s3://developer-metrics-datalake/events/ --recursive
+```
+
+Limitação conhecida: se a publicação falhar, aquele evento não chega ao lake (não há reconciliação automática). Em produção, o catálogo seria o AWS Glue e as consultas seriam feitas com o Athena sobre essas partições; também seria preferível Parquet e arquivos em lote em vez de um objeto por evento.
+
 ## Front-end
 
 Interface opcional em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000` quando o Compose está em execução. Ela busca um desenvolvedor (ex.: `jean-dev`) e mostra o resumo e a lista de eventos. O nginx encaminha `/api/*` ao Aggregator, então não há CORS. As cores seguem a identidade visual do Itaú e são variáveis CSS em `src/frontend/src/styles.css`; o logotipo não é usado.
