@@ -3,6 +3,7 @@ using Amazon.SQS;
 using Processor.Internal.Application;
 using Processor.Internal.Domain;
 using Processor.Internal.Infrastructure.Queue;
+using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,4 +16,5 @@ builder.Services.AddSingleton<EventProcessorService>();
 builder.Services.AddHostedService<Worker>();
 
 var app = builder.Build();
+app.MapMetrics();
 app.Run();

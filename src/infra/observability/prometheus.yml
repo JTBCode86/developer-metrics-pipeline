@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 10s
+
+scrape_configs:
+  - job_name: processor
+    static_configs:
+      - targets: ["processor-service:8080"]
+  - job_name: aggregator
+    static_configs:
+      - targets: ["aggregator-service:8080"]
+  - job_name: datalake
+    static_configs:
+      - targets: ["datalake-service:8080"]

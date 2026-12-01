@@ -6,6 +6,8 @@ using Amazon.SQS.Model;
 using Aggregator.Internal.Application;
 using Aggregator.Internal.Infrastructure.Queue;
 using Aggregator.Internal.Infrastructure.Persistence;
+using Aggregator.Observability;
+using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,12 +24,15 @@ builder.Services.AddSingleton<ProcessProcessedEventUseCase>();
 builder.Services.AddSingleton<GetDeveloperEventsUseCase>();
 builder.Services.AddSingleton<GetDeveloperSummaryUseCase>();
 builder.Services.AddHostedService<Worker>();
+builder.Services.AddHostedService<QueueDepthMonitor>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 app.UseSwagger();
 app.UseSwaggerUI();
+app.UseHttpMetrics();
+app.MapMetrics();
 
 app.MapGet("/metrics/{developerId}", async (
     string developerId,

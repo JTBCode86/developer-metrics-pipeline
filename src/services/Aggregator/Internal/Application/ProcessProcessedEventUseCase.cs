@@ -41,6 +41,7 @@ namespace Aggregator.Internal.Application
             }
             catch (Exception exception)
             {
+                Observability.AggregatorMetrics.DataLakePublishFailures.Inc();
                 _logger?.LogWarning(exception, "Evento {EventId} não foi enviado ao data lake.", ev.EventId);
             }
         }
