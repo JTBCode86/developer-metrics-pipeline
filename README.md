@@ -8,6 +8,36 @@ Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de pr
 
 > **Nota:** o case sugere Go; este projeto foi implementado em C# por acordo com a área.
 
+## Sumário
+
+1. [Visão geral](#visão-geral)
+2. [Demonstração](#demonstração)
+3. [Início rápido](#início-rápido)
+4. [Arquitetura](#arquitetura)
+5. [Decisões e trade-offs](#decisões-e-trade-offs)
+6. [Uso: API e front-end](#uso-api-e-front-end)
+7. [Observabilidade](#observabilidade)
+8. [Data lake](#data-lake)
+9. [Testes e CI](#testes-e-ci)
+10. [Configuração](#configuração)
+11. [Estrutura do repositório](#estrutura-do-repositório)
+12. [Limitações e próximos passos](#limitações-e-próximos-passos)
+
+## Visão geral
+
+O pipeline recebe eventos brutos em uma fila, valida e enriquece cada um, agrega os totais por desenvolvedor e os disponibiliza por API REST e por uma interface web. Os eventos também alimentam um data lake para análise histórica.
+
+### Funcionalidades
+
+- Ingestão por SQS, com validação do contrato e enriquecimento dos eventos.
+- Processamento concorrente (workers configuráveis) com retry e backoff exponencial.
+- Dead-letter queues (DLQ) para mensagens que falham repetidamente.
+- Idempotência por `event_id`: entregas duplicadas não alteram os totais.
+- Agregação por desenvolvedor no DynamoDB e API REST (Swagger).
+- Encerramento gracioso: o trabalho já aceito é concluído antes de parar.
+- Data lake em S3, front-end React e observabilidade com Prometheus e Grafana.
+- CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
+
 ## Demonstração
 
 **Usabilidade: consulta no front-end**
@@ -18,31 +48,28 @@ Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de pr
 
 ![Demonstração do dashboard de observabilidade](docs/images/observability-demo.gif)
 
-## Sumário
+## Início rápido
 
-- [Funcionalidades](#funcionalidades)
-- [Arquitetura](#arquitetura)
-- [Decisões e trade-offs](#decisões-e-trade-offs)
-- [Início rápido](#início-rápido)
-- [API](#api)
-- [Observabilidade](#observabilidade)
-- [Data lake](#data-lake)
-- [Front-end](#front-end)
-- [Testes e CI](#testes-e-ci)
-- [Configuração](#configuração)
-- [Estrutura do repositório](#estrutura-do-repositório)
-- [Limitações e próximos passos](#limitações-e-próximos-passos)
+Pré-requisitos: Docker Desktop com Docker Compose. O .NET 9 SDK e o Python 3 só são necessários para rodar testes localmente.
 
-## Funcionalidades
+```bash
+docker compose up --build
+```
 
-- Ingestão por SQS, com validação do contrato e enriquecimento dos eventos.
-- Processamento concorrente (workers configuráveis) com retry e backoff exponencial.
-- Dead-letter queues (DLQ) para mensagens que falham repetidamente.
-- Idempotência por `event_id`: entregas duplicadas não alteram os totais.
-- Agregação por desenvolvedor no DynamoDB e API REST (Swagger).
-- Encerramento gracioso: o trabalho já aceito é concluído antes de parar.
-- Data lake em S3, front-end React e observabilidade com Prometheus e Grafana.
-- CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
+O LocalStack cria filas, DLQs, tabelas e bucket e carrega 20 mensagens de exemplo (inclui eventos inválidos e duplicados).
+
+| Serviço | URL |
+|---|---|
+| Front-end | http://localhost:3000 |
+| API / Swagger | http://localhost:5001 / http://localhost:5001/swagger |
+| Grafana | http://localhost:3001 |
+| Prometheus | http://localhost:9090 |
+
+Para encerrar e limpar containers e rede:
+
+```bash
+docker compose down
+```
 
 ## Arquitetura
 
@@ -118,30 +145,9 @@ flowchart LR
 | **LocalStack** | Ambiente reproduzível, sem conta AWS. | Diferenças pontuais em relação à AWS real (por exemplo, timing do SQS). |
 | **C# em vez de Go** | Decisão da área. | Imagens .NET são maiores que binários Go. |
 
-## Início rápido
+## Uso: API e front-end
 
-Pré-requisitos: Docker Desktop com Docker Compose. O .NET 9 SDK e o Python 3 só são necessários para rodar testes localmente.
-
-```bash
-docker compose up --build
-```
-
-O LocalStack cria filas, DLQs, tabelas e bucket e carrega 20 mensagens de exemplo (inclui eventos inválidos e duplicados).
-
-| Serviço | URL |
-|---|---|
-| Front-end | http://localhost:3000 |
-| API / Swagger | http://localhost:5001 / http://localhost:5001/swagger |
-| Grafana | http://localhost:3001 |
-| Prometheus | http://localhost:9090 |
-
-Para encerrar e limpar containers e rede:
-
-```bash
-docker compose down
-```
-
-## API
+### API REST
 
 Exposta pelo Aggregator em `http://localhost:5001`.
 
@@ -166,6 +172,12 @@ curl http://localhost:5001/metrics/jean-dev/summary
   "last_activity": "2026-05-19T11:30:00Z"
 }
 ```
+
+### Front-end
+
+Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`. Busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados". O nginx encaminha `/api/*` ao Aggregator. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
+
+Desenvolvimento local (Node 18+, com o Compose ativo): `cd src/frontend && npm install && npm run dev` (porta 5173).
 
 ## Observabilidade
 
@@ -196,12 +208,6 @@ docker compose exec localstack awslocal s3 ls s3://developer-metrics-datalake/ev
 ```
 
 Na AWS real, o AWS Glue catalogaria as partições e o Athena consultaria os dados.
-
-## Front-end
-
-Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`. Busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados". O nginx encaminha `/api/*` ao Aggregator. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
-
-Desenvolvimento local (Node 18+, com o Compose ativo): `cd src/frontend && npm install && npm run dev` (porta 5173).
 
 ## Testes e CI
 
