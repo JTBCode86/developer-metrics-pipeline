@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/JTBCode86/developer-metrics-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/JTBCode86/developer-metrics-pipeline/actions/workflows/ci.yml)
 ![.NET 9](https://img.shields.io/badge/.NET-9-512BD4)
+[![Cobertura](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FJTBCode86%2Fdeveloper-metrics-pipeline%2Fbadges%2Fcoverage.json)](https://github.com/JTBCode86/developer-metrics-pipeline/actions/workflows/ci.yml)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED)
 
 Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de produtividade de desenvolvedores (commits, pull requests e tempo de review). Escrito em **C# / .NET 9** e executado localmente com **Docker Compose** e **LocalStack** (SQS, DynamoDB e S3).
@@ -312,7 +313,7 @@ dotnet test src/DeveloperMetricsPipeline.sln
 
 Os 54 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake (escrita e leitura paginada no S3), a API key e a consulta a ele (filtros, totais, limites).
 
-**Cobertura (.NET):** cerca de 62% das linhas (Processor 77%, Aggregator 65%, DataLake 26%). Os `Program.cs` (apenas montagem da aplicação) ficam fora da medição, e os workers e adaptadores de SQS/S3 são exercitados pelo teste de integração, que não entra nesse número. O CI mede a cobertura a cada execução, publica o resumo na página do job, anexa o `coverage.cobertura.xml` como artefato e falha se as linhas ficarem abaixo de 60%. Para medir localmente:
+**Cobertura (.NET):** cerca de 62% das linhas (Processor 77%, Aggregator 65%, DataLake 26%). Os `Program.cs` (apenas montagem da aplicação) ficam fora da medição, e os workers e adaptadores de SQS/S3 são exercitados pelo teste de integração, que não entra nesse número. O CI mede a cobertura a cada execução, publica o resumo na página do job, anexa o `coverage.cobertura.xml` como artefato, atualiza o badge do topo do README (a cada push na `main`, gravando um JSON na branch `badges`, lido pelo shields.io) e falha se as linhas ficarem abaixo de 60%. Para medir localmente:
 
 ```bash
 dotnet test src/DeveloperMetricsPipeline.sln --settings src/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage

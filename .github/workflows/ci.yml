@@ -16,6 +16,8 @@ jobs:
   build-test:
     name: build-test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # somente para publicar o badge na branch "badges" (push na main)
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,7 +34,7 @@ jobs:
         run: dotnet test src/DeveloperMetricsPipeline.sln --no-restore --configuration Release --settings src/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
 
       - name: Coverage summary (minimum 60%)
-        run: python3 src/tests/coverage_summary.py coverage --min-line 60
+        run: python3 src/tests/coverage_summary.py coverage --min-line 60 --badge-json coverage-badge.json
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
@@ -82,3 +84,27 @@ jobs:
       - name: Stop services
         if: always()
         run: docker compose down
+
+      - name: Publish coverage badge
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          remote="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$remote" badges > /dev/null; then
+            git clone --quiet --depth 1 --branch badges "$remote" "$RUNNER_TEMP/badges"
+          else
+            git init --quiet -b badges "$RUNNER_TEMP/badges"
+            git -C "$RUNNER_TEMP/badges" remote add origin "$remote"
+          fi
+          cp coverage-badge.json "$RUNNER_TEMP/badges/coverage.json"
+          cd "$RUNNER_TEMP/badges"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.json
+          if git diff --cached --quiet; then
+            echo "Badge já está atualizado"
+          else
+            git commit --quiet -m "chore: atualiza badge de cobertura"
+            git push origin badges
+          fi
