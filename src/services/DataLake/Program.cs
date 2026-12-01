@@ -5,6 +5,8 @@ using DataLake.Internal.Application;
 using DataLake.Internal.Infrastructure.Queue;
 using DataLake.Internal.Infrastructure.Storage;
 using Prometheus;
+using OpenTelemetry.Trace;
+using Pipeline.Tracing;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -27,6 +29,9 @@ builder.Services.AddSingleton<IAmazonS3>(_ =>
 builder.Services.AddSingleton<IDataLakeStorage, S3DataLakeStorage>();
 builder.Services.AddSingleton<WriteEventToDataLakeUseCase>();
 builder.Services.AddHostedService<Worker>();
+builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing
+    .AddPipelineSource()
+    .AddOtlpExporter());
 
 using var metricServer = new MetricServer(port: 8080);
 metricServer.Start();

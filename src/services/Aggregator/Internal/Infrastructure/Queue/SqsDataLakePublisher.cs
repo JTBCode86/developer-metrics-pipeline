@@ -2,6 +2,7 @@ using Aggregator.Internal.Application;
 using Aggregator.Internal.Domain;
 using Amazon.SQS;
 using Amazon.SQS.Model;
+using Pipeline.Tracing;
 using System.Text.Json;
 
 namespace Aggregator.Internal.Infrastructure.Queue
@@ -25,7 +26,12 @@ namespace Aggregator.Internal.Infrastructure.Queue
                 QueueName = _queueName
             }, cancellationToken)).QueueUrl;
 
-            await _sqsClient.SendMessageAsync(_queueUrl, JsonSerializer.Serialize(ev), cancellationToken);
+            await _sqsClient.SendMessageAsync(new SendMessageRequest
+            {
+                QueueUrl = _queueUrl,
+                MessageBody = JsonSerializer.Serialize(ev),
+                MessageAttributes = SqsTracing.CurrentContext()
+            }, cancellationToken);
         }
     }
 }

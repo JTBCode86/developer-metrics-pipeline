@@ -1,6 +1,7 @@
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using DataLake.Internal.Application;
+using Pipeline.Tracing;
 using Prometheus;
 
 namespace DataLake.Internal.Infrastructure.Queue
@@ -44,6 +45,7 @@ namespace DataLake.Internal.Infrastructure.Queue
                         QueueUrl = queueUrl,
                         MaxNumberOfMessages = 10,
                         WaitTimeSeconds = 20,
+                        MessageAttributeNames = SqsTracing.AttributeNames,
                         MessageSystemAttributeNames = new List<string> { "ApproximateReceiveCount" }
                     }, stoppingToken);
 
@@ -66,9 +68,11 @@ namespace DataLake.Internal.Infrastructure.Queue
         {
             foreach (var message in messages)
             {
+                using var activity = SqsTracing.StartConsumer("write datalake-event", message);
                 try
                 {
                     var key = await _writeEvent.ExecuteAsync(message.Body, CancellationToken.None);
+                    activity?.SetTag("datalake.key", key);
                     await _sqsClient.DeleteMessageAsync(queueUrl, message.ReceiptHandle, CancellationToken.None);
                     EventsTotal.WithLabels("written").Inc();
                     _logger.LogInformation("Evento gravado no data lake: {Key}.", key);
@@ -76,6 +80,7 @@ namespace DataLake.Internal.Infrastructure.Queue
                 catch (Exception ex)
                 {
                     EventsTotal.WithLabels("failure").Inc();
+                    activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
                     var receiveCount = GetReceiveCount(message);
                     var delaySeconds = (int)Math.Min(5 * Math.Pow(2, receiveCount - 1), 300);
                     _logger.LogError(
