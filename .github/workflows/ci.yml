@@ -42,6 +42,18 @@ jobs:
           npm install --no-audit --no-fund
           npm test
 
+      - name: Validate Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.x
+
+      - name: Terraform fmt and validate
+        working-directory: src/infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+
       - name: Validate Compose
         run: docker compose config --quiet
 

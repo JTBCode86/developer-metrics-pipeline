@@ -319,7 +319,7 @@ python src/tests/integration_pipeline.py
 
 Não use uma stack com dados que deseje preservar.
 
-O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET, testes do front-end, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
+O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET, testes do front-end, validação do Terraform, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
 
 ## Configuração
 
@@ -349,7 +349,7 @@ src/
     Aggregator/   # idempotência, agregação, API, consulta ao data lake e métricas
     DataLake/     # exportação para S3
   frontend/       # React + Vite + nginx
-  infra/          # LocalStack (init-aws.sh) e observabilidade (Prometheus, Grafana, Jaeger)
+  infra/          # LocalStack (init-aws.sh), Terraform e observabilidade (Prometheus, Grafana, Jaeger)
   scripts/        # seed de eventos e redrive de DLQ
   tests/          # testes unitários (.NET) e de integração (Python)
 docs/             # imagens da demonstração e script que as gera
@@ -358,6 +358,21 @@ docs/             # imagens da demonstração e script que as gera
 Cada serviço segue a mesma organização: `Internal/Domain` (modelo e regras), `Internal/Application` (casos de uso e abstrações) e `Internal/Infrastructure` (SQS, DynamoDB, S3).
 
 Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar; aceita escolher demos, por exemplo `portal-observability`, que para e reinicia o Processor).
+
+### Infraestrutura como código (Terraform)
+
+Além do `init-aws.sh` (usado pelo Compose), a mesma infraestrutura está descrita em Terraform em [`src/infra/terraform`](src/infra/terraform): as 3 filas com suas DLQs e a política de redrive (`maxReceiveCount = 3`), o bucket do data lake (versionamento, criptografia e bloqueio de acesso público) e as tabelas `events` e `developer_summary` (com recuperação point-in-time).
+
+```bash
+cd src/infra/terraform
+terraform init
+# Contra o LocalStack (com a stack no ar):
+terraform apply -var use_localstack=true
+# Contra uma conta AWS real (use um nome de bucket único):
+terraform apply -var datalake_bucket_name=<nome-unico>
+```
+
+Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mesmo LocalStack falharia por nomes duplicados; use uma instância separada ou `docker compose down -v` antes. O CI executa `terraform fmt -check` e `terraform validate`. O estado é local (sem backend remoto) e não há IAM, KMS nem rede, pois o escopo é a infraestrutura de dados.
 
 ## Limitações e próximos passos
 
