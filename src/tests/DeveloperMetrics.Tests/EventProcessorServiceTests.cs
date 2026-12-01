@@ -2,6 +2,7 @@
 using Processor.Internal.Application;
 using Processor.Internal.Domain;
 using Aggregator.Internal.Domain;
+using System.Text.Json;
 
 namespace DeveloperMetrics.Tests
 {
@@ -55,6 +56,29 @@ namespace DeveloperMetrics.Tests
             rawEvent.MetricType = metricType;
 
             Assert.False(_service.Validate(rawEvent).isValid);
+        }
+
+        [Fact]
+        public void Deserialize_Should_Reject_Events_Without_Value()
+        {
+            const string json = """{"event_id":"11111111-1111-4111-8111-111111111111","developer_id":"dev","metric_type":"commits","timestamp":"2025-01-01T00:00:00Z"}""";
+
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<RawEvent>(json));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Aggregator.Internal.Domain.ProcessedEvent>(json));
+        }
+
+        [Fact]
+        public void Deserialize_Should_Accept_Explicit_Zero_Value()
+        {
+            const string json = """{"event_id":"11111111-1111-4111-8111-111111111111","developer_id":"dev","metric_type":"commits","value":0,"timestamp":"2025-01-01T00:00:00Z"}""";
+
+            var raw = JsonSerializer.Deserialize<RawEvent>(json);
+            var processed = JsonSerializer.Deserialize<Aggregator.Internal.Domain.ProcessedEvent>(json);
+
+            Assert.NotNull(raw);
+            Assert.True(_service.Validate(raw).isValid);
+            Assert.NotNull(processed);
+            Assert.Equal(0, processed.Value);
         }
 
         [Fact]

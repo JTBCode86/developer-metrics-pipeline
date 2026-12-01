@@ -14,6 +14,7 @@ namespace Processor.Internal.Domain
         public string MetricType { get; set; } = string.Empty;
 
         [JsonPropertyName("value")]
+        [JsonRequired]
         public double Value { get; set; }
 
         [JsonPropertyName("repository")]
