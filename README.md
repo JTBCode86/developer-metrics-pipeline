@@ -310,7 +310,14 @@ A resposta traz `events_in_database`, `events_in_lake`, `missing`, `republished`
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-Os 49 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3, a API key e a consulta a ele (filtros, totais, limites).
+Os 54 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake (escrita e leitura paginada no S3), a API key e a consulta a ele (filtros, totais, limites).
+
+**Cobertura (.NET):** cerca de 62% das linhas (Processor 77%, Aggregator 65%, DataLake 26%). Os `Program.cs` (apenas montagem da aplicação) ficam fora da medição, e os workers e adaptadores de SQS/S3 são exercitados pelo teste de integração, que não entra nesse número. O CI mede a cobertura a cada execução, publica o resumo na página do job, anexa o `coverage.cobertura.xml` como artefato e falha se as linhas ficarem abaixo de 60%. Para medir localmente:
+
+```bash
+dotnet test src/DeveloperMetricsPipeline.sln --settings src/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+python src/tests/coverage_summary.py coverage
+```
 
 O front-end tem 12 testes (Vitest + Testing Library) para o cliente da API e as abas "Sobre", "Data lake" e "Observabilidade". Exigem Node 18+:
 
@@ -327,7 +334,7 @@ python src/tests/integration_pipeline.py
 
 Não use uma stack com dados que deseje preservar.
 
-O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET, testes do front-end, validação do Terraform, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
+O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET com cobertura (mínimo de 60%), testes do front-end, validação do Terraform, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
 
 ## 🔧 Configuração
 

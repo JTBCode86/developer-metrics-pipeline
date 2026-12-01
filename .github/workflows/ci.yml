@@ -28,8 +28,17 @@ jobs:
       - name: Restore
         run: dotnet restore src/DeveloperMetricsPipeline.sln
 
-      - name: Test
-        run: dotnet test src/DeveloperMetricsPipeline.sln --no-restore --configuration Release
+      - name: Test with coverage
+        run: dotnet test src/DeveloperMetricsPipeline.sln --no-restore --configuration Release --settings src/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+
+      - name: Coverage summary (minimum 60%)
+        run: python3 src/tests/coverage_summary.py coverage --min-line 60
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-cobertura
+          path: coverage/**/coverage.cobertura.xml
 
       - name: Setup Node
         uses: actions/setup-node@v4
