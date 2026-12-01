@@ -15,6 +15,7 @@
 .vscode/
 .nuget/
 **/bin/
+coverage/
 **/obj/
 
 # Arquivos de sistema e temporários
