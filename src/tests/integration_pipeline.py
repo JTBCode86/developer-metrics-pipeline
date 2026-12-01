@@ -74,6 +74,7 @@ def main():
         "timestamp": "2025-01-01T10:00:00Z",
     }
     send("raw-events", dict(base, event_id=event_id, metric_type="commits", value=7))
+    send("raw-events", dict(base, event_id=str(uuid.uuid4()), metric_type="commits", value=0))
     send("raw-events", dict(base, event_id=str(uuid.uuid4()), metric_type="review_time_minutes", value=20))
     send("raw-events", dict(base, event_id=str(uuid.uuid4()), metric_type="review_time_minutes", value=40))
 
@@ -81,7 +82,7 @@ def main():
         summary = get_json(f"/metrics/{developer}/summary")
         return (
             summary is not None
-            and summary["events_processed"] == 3
+            and summary["events_processed"] == 4
             and summary["last_activity"].startswith("2025-01-01T10:00:00")
         )
 
@@ -89,7 +90,7 @@ def main():
     summary = get_json(f"/metrics/{developer}/summary")
     assert summary["total_commits"] == 7, summary
     assert summary["avg_review_time_minutes"] == 30, summary
-    assert len(get_json(f"/metrics/{developer}")) == 3
+    assert len(get_json(f"/metrics/{developer}")) == 4
 
     send("processed-events", dict(
         base, event_id=event_id, developer_id=other_developer, metric_type="commits",
@@ -104,8 +105,14 @@ def main():
         base, event_id=str(uuid.uuid4()), metric_type="invalid", value=1,
         processed_at="2025-01-01T10:00:01Z", processor_id="dlq-test",
     ))
-    wait_for("raw-events DLQ receives the two invalid seed events", lambda: dlq_count("raw-events-dlq") >= 2)
-    wait_for("processed-events DLQ receives an invalid event", lambda: dlq_count("processed-events-dlq") >= 1)
+    send("raw-events", dict(base, event_id=str(uuid.uuid4()), metric_type="commits"))
+    send("processed-events", dict(
+        base, event_id=str(uuid.uuid4()), metric_type="commits",
+        processed_at="2025-01-01T10:00:01Z", processor_id="dlq-test",
+    ))
+    wait_for("raw-events DLQ receives invalid events, including missing value", lambda: dlq_count("raw-events-dlq") >= 3)
+    wait_for("processed-events DLQ receives invalid events, including missing value", lambda: dlq_count("processed-events-dlq") >= 2)
+    assert get_json(f"/metrics/{developer}/summary") == summary
 
 
 if __name__ == "__main__":
