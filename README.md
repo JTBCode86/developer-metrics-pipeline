@@ -57,6 +57,12 @@ Exemplo:
 curl http://localhost:5001/metrics/jean-dev/summary
 ```
 
+## Front-end
+
+Interface opcional em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000` quando o Compose está em execução. Ela busca um desenvolvedor (ex.: `jean-dev`) e mostra o resumo e a lista de eventos. O nginx encaminha `/api/*` ao Aggregator, então não há CORS. As cores seguem a identidade visual do Itaú e são variáveis CSS em `src/frontend/src/styles.css`; o logotipo não é usado.
+
+Para desenvolvimento local (Node 18+), com o Compose ativo: `cd src/frontend && npm install && npm run dev` (porta 5173).
+
 ## Testes e CI
 
 Execute os testes localmente:

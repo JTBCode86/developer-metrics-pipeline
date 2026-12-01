@@ -52,6 +52,18 @@ services:
     networks:
       - metrics_network
 
+  frontend:
+    container_name: metrics-frontend
+    build:
+      context: .
+      dockerfile: src/frontend/Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - aggregator-service
+    networks:
+      - metrics_network
+
   aggregator-service:
     container_name: metrics-aggregator
     stop_grace_period: 60s
