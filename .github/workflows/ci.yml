@@ -31,6 +31,17 @@ jobs:
       - name: Test
         run: dotnet test src/DeveloperMetricsPipeline.sln --no-restore --configuration Release
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test front-end
+        working-directory: src/frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
       - name: Validate Compose
         run: docker compose config --quiet
 

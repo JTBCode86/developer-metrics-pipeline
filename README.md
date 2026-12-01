@@ -274,7 +274,13 @@ Na AWS real, o AWS Glue catalogaria as partições e o Athena consultaria os dad
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-Os 37 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake e a consulta a ele (filtros, totais, limites).
+Os 39 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3 e a consulta a ele (filtros, totais, limites).
+
+O front-end tem 8 testes (Vitest + Testing Library) para o cliente da API e a aba "Data lake". Exigem Node 18+:
+
+```bash
+cd src/frontend && npm install && npm test
+```
 
 O **teste de integração** exercita o fluxo real (SQS → Processor → Aggregator → DynamoDB → API → S3), duplicatas com conteúdo diferente, as DLQs e o reprocesso de uma mensagem pela DLQ. Suba uma stack limpa e execute:
 
@@ -285,7 +291,7 @@ python src/tests/integration_pipeline.py
 
 Não use uma stack com dados que deseje preservar.
 
-O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
+O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET, testes do front-end, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
 
 ## Configuração
 
