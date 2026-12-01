@@ -14,6 +14,12 @@ export async function fetchDeveloper(developerId) {
   return { summary, events: events ?? [] };
 }
 
+export async function fetchAlerts() {
+  const response = await fetch('/alertmanager/alerts?active=true&silenced=false&inhibited=false');
+  if (!response.ok) throw new Error(`Falha ao consultar o Alertmanager (HTTP ${response.status})`);
+  return response.json();
+}
+
 export async function fetchLake({ from, to, developerId, metricType }) {
   const params = new URLSearchParams({ from, to });
   if (developerId) params.set('developer_id', developerId);

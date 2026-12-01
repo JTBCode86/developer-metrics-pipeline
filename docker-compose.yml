@@ -111,6 +111,7 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ALLOW_EMBEDDING=true
     volumes:
       - ./src/infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./src/infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -128,6 +129,7 @@ services:
       - "3000:80"
     depends_on:
       - aggregator-service
+      - alertmanager
     environment:
       - API_KEY=${API_KEY:-dev-api-key}
     networks:

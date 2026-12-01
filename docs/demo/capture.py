@@ -1,8 +1,9 @@
-"""Gera os GIFs de demonstração do README (front-end, data lake e dashboard do Grafana).
+"""Gera os GIFs de demonstração do README (front-end, data lake, dashboard do Grafana e aba de observabilidade).
 
 Pré-requisitos: stack no ar (`docker compose up --build -d`) e
 `pip install playwright pillow && python -m playwright install chromium`.
-Uso: python docs/demo/capture.py
+Uso: python docs/demo/capture.py [frontend] [datalake] [observability] [portal-observability]
+(sem argumentos, gera todos)
 """
 import io
 import pathlib
@@ -131,10 +132,37 @@ def observability_demo(browser):
     page.close()
 
 
+def portal_observability_demo(browser):
+    subprocess.run(["docker", "compose", "stop", "processor-service"], check=True, capture_output=True)
+    try:
+        page = browser.new_page(viewport={"width": WIDTH, "height": 800})
+        rec = Recorder(page)
+        page.goto("http://localhost:3000")
+        page.click("text=Observabilidade")
+        rec.wait(2)
+        page.wait_for_selector(".alert", timeout=120000)
+        rec.wait(3)
+        page.mouse.wheel(0, 500)
+        rec.wait(4)
+        rec.save("portal-observability-demo.gif", frame_ms=250, colors=96)
+        page.close()
+    finally:
+        subprocess.run(["docker", "compose", "start", "processor-service"], check=True, capture_output=True)
+
+
+DEMOS = {
+    "frontend": frontend_demo,
+    "datalake": datalake_demo,
+    "observability": observability_demo,
+    "portal-observability": portal_observability_demo,
+}
+
 if __name__ == "__main__":
+    import sys
+
+    selected = sys.argv[1:] or [name for name in DEMOS if name != "portal-observability"] + ["portal-observability"]
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        frontend_demo(browser)
-        datalake_demo(browser)
-        observability_demo(browser)
+        for name in selected:
+            DEMOS[name](browser)
         browser.close()

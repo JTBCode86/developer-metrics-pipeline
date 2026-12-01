@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { fetchDeveloper } from './api.js';
 import LakeQuery from './LakeQuery.jsx';
+import Observability from './Observability.jsx';
 
 const METRIC_LABELS = {
   commits: 'Commits',
@@ -65,9 +66,18 @@ export default function App() {
           >
             Data lake
           </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'observability'}
+            className={tab === 'observability' ? 'active' : ''}
+            onClick={() => setTab('observability')}
+          >
+            Observabilidade
+          </button>
         </nav>
 
         {tab === 'lake' && <LakeQuery />}
+        {tab === 'observability' && <Observability />}
 
         {tab === 'developer' && (
           <>
