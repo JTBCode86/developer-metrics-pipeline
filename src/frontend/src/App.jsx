@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fetchDeveloper } from './api.js';
+import About from './About.jsx';
 import LakeQuery from './LakeQuery.jsx';
 import Observability from './Observability.jsx';
 
@@ -23,7 +24,7 @@ function Card({ label, value }) {
 export default function App() {
   const [developerId, setDeveloperId] = useState('');
   const [state, setState] = useState({ status: 'idle' });
-  const [tab, setTab] = useState('developer');
+  const [tab, setTab] = useState('about');
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -52,6 +53,14 @@ export default function App() {
         <nav className="tabs" role="tablist">
           <button
             role="tab"
+            aria-selected={tab === 'about'}
+            className={tab === 'about' ? 'active' : ''}
+            onClick={() => setTab('about')}
+          >
+            Sobre
+          </button>
+          <button
+            role="tab"
             aria-selected={tab === 'developer'}
             className={tab === 'developer' ? 'active' : ''}
             onClick={() => setTab('developer')}
@@ -76,6 +85,7 @@ export default function App() {
           </button>
         </nav>
 
+        {tab === 'about' && <About />}
         {tab === 'lake' && <LakeQuery />}
         {tab === 'observability' && <Observability />}
 

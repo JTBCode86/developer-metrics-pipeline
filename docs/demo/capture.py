@@ -46,6 +46,8 @@ def frontend_demo(browser):
     page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
     rec = Recorder(page)
     page.goto("http://localhost:3000")
+    rec.wait(2.5)
+    page.click("role=tab[name='Desenvolvedor']")
     rec.wait(1)
 
     page.click("input")
