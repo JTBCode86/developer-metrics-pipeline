@@ -48,9 +48,19 @@ services:
       - QueueSettings__ProcessedEventsQueueName=processed-events
       - WorkerSettings__Count=4
       - ASPNETCORE_ENVIRONMENT=Development
+      - OTEL_SERVICE_NAME=processor
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
     depends_on:
       localstack:
         condition: service_healthy
+    networks:
+      - metrics_network
+
+  jaeger:
+    container_name: metrics-jaeger
+    image: jaegertracing/all-in-one:1.62.0
+    ports:
+      - "16686:16686"
     networks:
       - metrics_network
 
@@ -119,6 +129,8 @@ services:
       - QueueSettings__DataLakeEventsQueueName=datalake-events
       - DataLakeSettings__BucketName=developer-metrics-datalake
       - Auth__ApiKey=${API_KEY:-dev-api-key}
+      - OTEL_SERVICE_NAME=aggregator
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
     depends_on:
       localstack:
         condition: service_healthy
@@ -138,6 +150,8 @@ services:
       - AWS_SECRET_ACCESS_KEY=mock_secret
       - QueueSettings__DataLakeEventsQueueName=datalake-events
       - DataLakeSettings__BucketName=developer-metrics-datalake
+      - OTEL_SERVICE_NAME=datalake
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
     depends_on:
       localstack:
         condition: service_healthy

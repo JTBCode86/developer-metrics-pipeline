@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Processor.Internal.Application;
 using Processor.Internal.Domain;
 using Prometheus;
+using Pipeline.Tracing;
 
 namespace Processor.Internal.Infrastructure.Queue
 {
@@ -72,6 +73,7 @@ namespace Processor.Internal.Infrastructure.Queue
                             QueueUrl = rawQueueUrl,
                             MaxNumberOfMessages = 10,
                             WaitTimeSeconds = 5,
+                            MessageAttributeNames = SqsTracing.AttributeNames,
                             MessageSystemAttributeNames = new List<string> { "ApproximateReceiveCount" }
                         }, stoppingToken);
 
@@ -117,6 +119,7 @@ namespace Processor.Internal.Infrastructure.Queue
             {
                 string? eventId = null;
                 using var timer = ProcessingSeconds.NewTimer();
+                using var activity = SqsTracing.StartConsumer("process raw-event", message);
 
                 try
                 {
@@ -125,6 +128,7 @@ namespace Processor.Internal.Infrastructure.Queue
                         throw new InvalidDataException("Mensagem bruta vazia ou inválida.");
 
                     eventId = rawEvent.EventId;
+                    activity?.SetTag("event_id", eventId);
                     var (isValid, failureReason) = _processorService.Validate(rawEvent);
 
                     if (!isValid)
@@ -133,7 +137,12 @@ namespace Processor.Internal.Infrastructure.Queue
                     var processedEvent = _processorService.Transform(rawEvent, InstanceId);
                     var publishBody = JsonSerializer.Serialize(processedEvent);
 
-                    await _sqsClient.SendMessageAsync(processedQueueUrl, publishBody, CancellationToken.None);
+                    await _sqsClient.SendMessageAsync(new SendMessageRequest
+                    {
+                        QueueUrl = processedQueueUrl,
+                        MessageBody = publishBody,
+                        MessageAttributes = SqsTracing.CurrentContext()
+                    }, CancellationToken.None);
                     await _sqsClient.DeleteMessageAsync(rawQueueUrl, message.ReceiptHandle, CancellationToken.None);
                     EventsTotal.WithLabels("success").Inc();
                     _logger.LogInformation("Evento {EventId} processado.", eventId);
@@ -141,6 +150,7 @@ namespace Processor.Internal.Infrastructure.Queue
                 catch (Exception ex)
                 {
                     EventsTotal.WithLabels("failure").Inc();
+                    activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
                     var receiveCount = GetReceiveCount(message);
                     var delaySeconds = Math.Min(5 * Math.Pow(2, receiveCount - 1), 300);
                     _logger.LogWarning(

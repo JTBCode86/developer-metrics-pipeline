@@ -111,7 +111,7 @@ public class WorkerShutdownTests
             throw new InvalidOperationException("Receive should have been cancelled.");
         }
 
-        public override async Task<SendMessageResponse> SendMessageAsync(string queueUrl, string messageBody, CancellationToken cancellationToken = default)
+        public override async Task<SendMessageResponse> SendMessageAsync(SendMessageRequest request, CancellationToken cancellationToken = default)
         {
             SendStarted.TrySetResult();
             if (_blockSend)

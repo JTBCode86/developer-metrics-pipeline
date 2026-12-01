@@ -11,6 +11,12 @@
     <PackageReference Include="AWSSDK.S3" Version="4.0.6" />
     <PackageReference Include="AWSSDK.SQS" Version="4.0.2.31" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.10" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.12.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.12.0" />
     <PackageReference Include="prometheus-net" Version="8.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\SqsTracing.cs" Link="Shared\SqsTracing.cs" />
   </ItemGroup>
 </Project>

@@ -37,7 +37,7 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 - Idempotência por `event_id`: entregas duplicadas não alteram os totais.
 - Agregação por desenvolvedor no DynamoDB e API REST (Swagger).
 - Encerramento gracioso: o trabalho já aceito é concluído antes de parar.
-- Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus, Grafana e regras de alerta.
+- Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus, Grafana, regras de alerta e traces distribuídos (OpenTelemetry/Jaeger).
 - CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
 
 ## Demonstração
@@ -70,6 +70,7 @@ O LocalStack cria filas, DLQs, tabelas e bucket e carrega 20 mensagens de exempl
 | API / Swagger | http://localhost:5001 / http://localhost:5001/swagger |
 | Grafana | http://localhost:3001 |
 | Prometheus | http://localhost:9090 |
+| Jaeger (traces) | http://localhost:16686 |
 
 Para encerrar e limpar containers e rede:
 
@@ -103,6 +104,7 @@ flowchart LR
 flowchart LR
     PROC["Processor"] & AGG["Aggregator"] & LAKE["DataLake"] -. "/metrics" .-> PROM["Prometheus<br/>métricas e alertas"]
     PROM --> GRAF["Grafana<br/>dashboard"]
+    PROC & AGG & LAKE -. "traces OTLP" .-> JAEGER["Jaeger<br/>traces"]
 ```
 ### Componentes
 
@@ -113,6 +115,7 @@ flowchart LR
 | **DataLake** | Consome `datalake-events` e grava um objeto por evento no S3. | – |
 | **Front-end** | Interface de consulta com duas abas, Desenvolvedor e Data lake (React + Vite, servida por nginx com proxy para a API). | 3000 |
 | **Prometheus / Grafana** | Coleta de métricas e dashboard provisionado. | 9090 / 3001 |
+| **Jaeger** | Recebe os traces (OTLP) e mostra o caminho de um evento pelos três serviços. | 16686 |
 | **LocalStack** | SQS, DynamoDB e S3 locais, provisionados por `init-aws.sh`. | 4566 |
 
 ### Contrato do evento
@@ -229,6 +232,12 @@ As regras ficam em [`src/infra/observability/alerts.yml`](src/infra/observabilit
 
 Sem Alertmanager, os alertas não geram notificação; em produção, ele encaminharia para e-mail, Slack ou PagerDuty.
 
+### Traces distribuídos
+
+Os serviços exportam traces via OpenTelemetry (OTLP) para o Jaeger (`http://localhost:16686`). O contexto W3C (`traceparent`) viaja nos atributos das mensagens SQS, então um evento aparece como **um único trace** passando por `processor` → `aggregator` → `datalake` (spans `process raw-event`, `aggregate processed-event` e `write datalake-event`, com a tag `event_id`). Para achar um evento, busque no Jaeger pelo serviço `processor` e pela tag `event_id=<id>`. O teste de integração verifica que o trace atravessa os três serviços.
+
+Eventos inseridos diretamente na fila (seed, redrive) não trazem contexto; o trace começa no Processor. Os pacotes OpenTelemetry estão fixados na 1.12.0: versões mais novas puxam `System.Diagnostics.DiagnosticSource` 10 e derrubam serviços no runtime .NET 9. O aviso NU1902 do restore refere-se a falhas do exportador OTLP que exigem retry em disco ou um coletor malicioso, cenários que este projeto não usa; a atualização acompanha a migração para .NET 10.
+
 ### Reprocessar a DLQ
 
 Depois de corrigir a causa das falhas, devolva as mensagens da DLQ à fila de origem (por exemplo, `raw-events-dlq` para `raw-events`):
@@ -310,6 +319,7 @@ Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por va
 | `Auth__ApiKey` | Aggregator | Chave exigida no cabeçalho `X-Api-Key`. Se vazia, a API fica aberta. |
 | `API_KEY` | Compose | Define a chave para o Aggregator e para o nginx (padrão `dev-api-key`). |
 | `GRAFANA_ADMIN_PASSWORD` | Compose | Senha do usuário `admin` do Grafana (padrão `admin`). |
+| `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT` | Processor, Aggregator, DataLake | Nome do serviço e endpoint OTLP (Jaeger) dos traces. |
 
 Os padrões são só para desenvolvimento local; defina `API_KEY` e `GRAFANA_ADMIN_PASSWORD` no ambiente (ou num `.env`) para outros usos.
 
@@ -322,7 +332,7 @@ src/
     Aggregator/   # idempotência, agregação, API, consulta ao data lake e métricas
     DataLake/     # exportação para S3
   frontend/       # React + Vite + nginx
-  infra/          # LocalStack (init-aws.sh) e observabilidade (Prometheus, Grafana)
+  infra/          # LocalStack (init-aws.sh) e observabilidade (Prometheus, Grafana, Jaeger)
   scripts/        # seed de eventos e redrive de DLQ
   tests/          # testes unitários (.NET) e de integração (Python)
 docs/             # imagens da demonstração e script que as gera
@@ -338,6 +348,6 @@ Para regenerar os GIFs: `pip install playwright pillow && python -m playwright i
 - A consulta ao data lake lê objeto por objeto e filtra em memória (período máximo de 31 dias); em escala, deve passar a usar Athena sobre Parquet.
 - O reprocesso da DLQ é manual; um redrive automático (ou o `StartMessageMoveTask` do SQS na AWS real) seria um próximo passo.
 - Um objeto por evento no S3 não escala para grandes volumes; usar lotes (Firehose) e Parquet, com Glue e Athena.
-- Sem traces distribuídos (OpenTelemetry) nem agregação de logs.
+- Sem agregação de logs; os traces cobrem os saltos entre serviços, mas não as chamadas ao DynamoDB e ao S3 (sem instrumentação do AWS SDK).
 - Autenticação por API key única e compartilhada, sem usuários, papéis nem rotação; em produção, usar OIDC/JWT e TLS.
 - Alertas sem Alertmanager: aparecem no Prometheus, mas não notificam ninguém.

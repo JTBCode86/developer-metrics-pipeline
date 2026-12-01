@@ -11,6 +11,8 @@ using Aggregator.Internal.Infrastructure.Storage;
 using Aggregator.Observability;
 using Aggregator.Security;
 using Prometheus;
+using OpenTelemetry.Trace;
+using Pipeline.Tracing;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -42,6 +44,11 @@ builder.Services.AddSingleton<GetDeveloperEventsUseCase>();
 builder.Services.AddSingleton<GetDeveloperSummaryUseCase>();
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddHostedService<QueueDepthMonitor>();
+builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing
+    .AddAspNetCoreInstrumentation(options => options.Filter = context =>
+        context.Request.Path != "/metrics" && context.Request.Path != "/health")
+    .AddPipelineSource()
+    .AddOtlpExporter());
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

@@ -4,6 +4,7 @@ import os
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -77,6 +78,20 @@ def datalake_object(event_id):
     return json.loads(result.stdout) if result.returncode == 0 and result.stdout.strip() else None
 
 
+def trace_services(event_id):
+    tags = urllib.parse.quote(json.dumps({"event_id": event_id}))
+    try:
+        with urllib.request.urlopen(f"http://localhost:16686/api/traces?service=processor&tags={tags}", timeout=5) as response:
+            traces = json.load(response)["data"]
+    except (urllib.error.URLError, http.client.RemoteDisconnected, ConnectionResetError, TimeoutError):
+        return set()
+    return {
+        process["serviceName"]
+        for trace in traces
+        for process in trace["processes"].values()
+    }
+
+
 def main():
     wait_for("API healthy", lambda: (get_json("/health") or {}).get("status") == "Healthy")
 
@@ -118,6 +133,8 @@ def main():
     wait_for("event written to the S3 data lake", lambda: datalake_object(event_id) is not None)
     lake_event = datalake_object(event_id)
     assert lake_event["developer_id"] == developer and lake_event["value"] == 7, lake_event
+
+    wait_for("one trace spans processor, aggregator and datalake", lambda: trace_services(event_id) >= {"processor", "aggregator", "datalake"})
 
     lake_path = f"/lake/events?from=2025-01-01&to=2025-01-01&developer_id={developer}"
     wait_for("data lake query API returns all 4 events",

@@ -3,6 +3,7 @@ using Aggregator.Internal.Domain;
 using Aggregator.Observability;
 using Amazon.SQS;
 using Amazon.SQS.Model;
+using Pipeline.Tracing;
 using System.Text.Json;
 
 namespace Aggregator.Internal.Infrastructure.Queue
@@ -44,6 +45,7 @@ namespace Aggregator.Internal.Infrastructure.Queue
                         QueueUrl = queueUrl,
                         MaxNumberOfMessages = 10,
                         WaitTimeSeconds = 20,
+                        MessageAttributeNames = SqsTracing.AttributeNames,
                         MessageSystemAttributeNames = new List<string> { "ApproximateReceiveCount" }
                     }, stoppingToken);
 
@@ -69,6 +71,7 @@ namespace Aggregator.Internal.Infrastructure.Queue
             foreach (var message in messages)
             {
                 string? eventId = null;
+                using var activity = SqsTracing.StartConsumer("aggregate processed-event", message);
 
                 try
                 {
@@ -77,6 +80,7 @@ namespace Aggregator.Internal.Infrastructure.Queue
                         throw new InvalidDataException("Mensagem processada vazia ou inválida.");
 
                     eventId = ev.EventId;
+                    activity?.SetTag("event_id", eventId);
 
                     var wasAlreadyProcessed = await _processProcessedEvent.ExecuteAsync(ev, CancellationToken.None);
                     await _sqsClient.DeleteMessageAsync(queueUrl, message.ReceiptHandle, CancellationToken.None);
@@ -90,6 +94,7 @@ namespace Aggregator.Internal.Infrastructure.Queue
                 catch (Exception ex)
                 {
                     AggregatorMetrics.Events.WithLabels("failure").Inc();
+                    activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
                     var receiveCount = GetReceiveCount(message);
                     var delaySeconds = (int)Math.Min(5 * Math.Pow(2, receiveCount - 1), 300);
                     _logger.LogError(
