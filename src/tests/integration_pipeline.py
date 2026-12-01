@@ -31,7 +31,7 @@ def get_json(path):
         if error.code in (404, 503):
             return None
         raise
-    except (urllib.error.URLError, http.client.RemoteDisconnected, TimeoutError):
+    except (urllib.error.URLError, http.client.RemoteDisconnected, ConnectionResetError, TimeoutError):
         return None
 
 
