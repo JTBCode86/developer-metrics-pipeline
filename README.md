@@ -12,20 +12,21 @@ Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de pr
 
 ## Sumário
 
-1. [Visão geral](#visão-geral)
-2. [Demonstração](#demonstração)
-3. [Início rápido](#início-rápido)
-4. [Arquitetura](#arquitetura)
-5. [Decisões e trade-offs](#decisões-e-trade-offs)
-6. [Uso: API e front-end](#uso-api-e-front-end)
-7. [Observabilidade](#observabilidade)
-8. [Data lake](#data-lake)
-9. [Testes e CI](#testes-e-ci)
-10. [Configuração](#configuração)
-11. [Estrutura do repositório](#estrutura-do-repositório)
-12. [Limitações e próximos passos](#limitações-e-próximos-passos)
+1. [🔭 Visão geral](#-visão-geral)
+2. [🎬 Demonstração](#-demonstração)
+3. [🚀 Início rápido](#-início-rápido)
+4. [🧩 Arquitetura](#-arquitetura)
+5. [🧠 Decisões e trade-offs](#-decisões-e-trade-offs)
+6. [🔌 Uso: API e front-end](#-uso-api-e-front-end)
+7. [📈 Observabilidade](#-observabilidade)
+8. [💾 Data lake](#-data-lake)
+9. [✅ Testes e CI](#-testes-e-ci)
+10. [🔧 Configuração](#-configuração)
+11. [📁 Estrutura do repositório](#-estrutura-do-repositório)
+12. [🚧 Limitações e próximos passos](#-limitações-e-próximos-passos)
+13. [🤖 Uso de IA no desenvolvimento](#-uso-de-ia-no-desenvolvimento)
 
-## Visão geral
+## 🔭 Visão geral
 
 Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-pleno.md](src/case-entrevista-desenvolvedor-pleno.md). O pipeline recebe eventos brutos em uma fila, valida e enriquece cada um, agrega os totais por desenvolvedor e os disponibiliza por API REST e por uma interface web. Os eventos também alimentam um data lake para análise histórica.
 
@@ -40,7 +41,7 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 - Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus, Grafana, regras de alerta e traces distribuídos (OpenTelemetry/Jaeger).
 - CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
 
-## Demonstração
+## 🎬 Demonstração
 
 **Usabilidade: portal com aba Sobre e consulta de desenvolvedor**
 
@@ -58,7 +59,7 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 
 ![Demonstração da aba Observabilidade do portal](docs/images/portal-observability-demo.gif)
 
-## Início rápido
+## 🚀 Início rápido
 
 Pré-requisitos: Docker Desktop com Docker Compose. O .NET 9 SDK e o Python 3 só são necessários para rodar testes localmente.
 
@@ -83,7 +84,7 @@ Para encerrar e limpar containers e rede:
 docker compose down
 ```
 
-## Arquitetura
+## 🧩 Arquitetura
 
 **Fluxo de dados**
 
@@ -147,7 +148,7 @@ flowchart LR
 - **Retry e DLQ:** falhas reagendam a mensagem com backoff exponencial (5s, 10s, 20s... até 300s) via `ChangeMessageVisibility`; após 3 recebimentos, o SQS move a mensagem para a DLQ. Depois de corrigir a causa, o script [`src/scripts/redrive-dlq.sh`](src/scripts/redrive-dlq.sh) devolve as mensagens à fila de origem (ver [Reprocessar a DLQ](#reprocessar-a-dlq)).
 - **Encerramento gracioso:** os serviços têm até 45s para terminar o que já aceitaram; o Compose espera até 60s (`stop_grace_period`) antes de forçar a parada.
 
-## Decisões e trade-offs
+## 🧠 Decisões e trade-offs
 
 | Decisão | Motivo | Trade-off / alternativa |
 |---|---|---|
@@ -164,7 +165,7 @@ flowchart LR
 | **LocalStack** | Ambiente reproduzível, sem conta AWS. | Diferenças pontuais em relação à AWS real (por exemplo, timing do SQS). |
 | **C# em vez de Go** | Decisão da área. | Imagens .NET são maiores que binários Go. |
 
-## Uso: API e front-end
+## 🔌 Uso: API e front-end
 
 ### API REST
 
@@ -175,7 +176,7 @@ Exposta pelo Aggregator em `http://localhost:5001`.
 | GET | `/metrics/{developer_id}` | Eventos persistidos do desenvolvedor. |
 | GET | `/metrics/{developer_id}/summary` | Totais de commits e PRs, média de review, eventos processados e última atividade. `404` se não houver dados. |
 | GET | `/health` | Verifica a fila SQS e as tabelas DynamoDB (`503` se indisponível). |
-| GET | `/lake/events?from=&to=&developer_id=&metric_type=` | Consulta o data lake: totais por métrica e os eventos mais recentes do período. Ver [Data lake](#data-lake). |
+| GET | `/lake/events?from=&to=&developer_id=&metric_type=` | Consulta o data lake: totais por métrica e os eventos mais recentes do período. Ver [Data lake](#-data-lake). |
 | POST | `/lake/reconcile?from=&to=&dry_run=` | Republica no data lake os eventos do período que existem no DynamoDB, mas faltam no S3. Ver [Reconciliação](#reconciliação). |
 | GET | `/metrics` | Métricas Prometheus do serviço. |
 
@@ -209,7 +210,7 @@ O nginx encaminha `/api/*` ao Aggregator e injeta a `X-Api-Key`, de modo que a c
 
 Desenvolvimento local (Node 18+, com o Compose ativo): `cd src/frontend && npm install && npm run dev` (porta 5173).
 
-## Observabilidade
+## 📈 Observabilidade
 
 Os três serviços expõem métricas Prometheus em `/metrics`. O Grafana (`http://localhost:3001`, leitura anônima como Viewer; login `admin` / `GRAFANA_ADMIN_PASSWORD` para editar) já traz o dashboard **Developer Metrics Pipeline**.
 
@@ -256,7 +257,7 @@ docker compose exec -T localstack bash /scripts/redrive-dlq.sh raw-events-dlq
 
 O script aceita um segundo argumento com o máximo de mensagens (padrão 1000) e só remove a mensagem da DLQ depois que o reenvio foi aceito. Mensagens inválidas, como os eventos sem `value` do seed, voltam para a DLQ depois de 3 tentativas: o reprocesso só resolve falhas que já foram corrigidas.
 
-## Data lake
+## 💾 Data lake
 
 Os eventos persistidos alimentam um data lake em S3 para análise histórica:
 
@@ -297,7 +298,7 @@ curl -X POST -H "X-Api-Key: dev-api-key" "http://localhost:5001/lake/reconcile?f
 
 A resposta traz `events_in_database`, `events_in_lake`, `missing`, `republished` e `failed`. Retorna `409` se o data lake estiver desabilitado, `400` para parâmetros inválidos e `503` em falha de acesso. A varredura usa `Scan` no DynamoDB, adequada à demonstração; em escala, prefira um índice por data ou DynamoDB Streams.
 
-## Testes e CI
+## ✅ Testes e CI
 
 ```bash
 dotnet test src/DeveloperMetricsPipeline.sln
@@ -322,7 +323,7 @@ Não use uma stack com dados que deseje preservar.
 
 O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET, testes do front-end, validação do Terraform, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
 
-## Configuração
+## 🔧 Configuração
 
 Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por variáveis de ambiente.
 
@@ -341,7 +342,7 @@ Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por va
 
 Os padrões são só para desenvolvimento local; defina `API_KEY` e `GRAFANA_ADMIN_PASSWORD` no ambiente (ou num `.env`) para outros usos.
 
-## Estrutura do repositório
+## 📁 Estrutura do repositório
 
 ```text
 src/
@@ -375,7 +376,7 @@ terraform apply -var datalake_bucket_name=<nome-unico>
 
 Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mesmo LocalStack falharia por nomes duplicados; use uma instância separada ou `docker compose down -v` antes. O CI executa `terraform fmt -check` e `terraform validate`. O estado é local (sem backend remoto) e não há IAM, KMS nem rede, pois o escopo é a infraestrutura de dados.
 
-## Limitações e próximos passos
+## 🚧 Limitações e próximos passos
 
 - Se a publicação para o data lake falhar, a reconciliação é manual (`POST /lake/reconcile`), não automática.
 - A consulta ao data lake lê objeto por objeto e filtra em memória (período máximo de 31 dias); em escala, deve passar a usar Athena sobre Parquet.
@@ -384,3 +385,27 @@ Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mes
 - Sem agregação de logs; os traces cobrem os saltos entre serviços, mas não as chamadas ao DynamoDB e ao S3 (sem instrumentação do AWS SDK).
 - Autenticação por API key única e compartilhada, sem usuários, papéis nem rotação; em produção, usar OIDC/JWT e TLS.
 - Alertas notificam apenas um receptor de demonstração (webhook que registra em log); não há Slack, e-mail ou PagerDuty configurados.
+
+## 🤖 Uso de IA no desenvolvimento
+
+Este projeto foi desenvolvido com o apoio de um assistente de IA (GitHub Copilot, no VS Code e na linha de comando). A IA foi uma ferramenta de produtividade; as decisões e a responsabilidade pelo resultado são do autor.
+
+**Onde a IA ajudou**
+
+- Auditoria do projeto contra os requisitos do case e levantamento das lacunas.
+- Implementação de código (C#, React, scripts), testes unitários e de integração, Docker Compose, CI e Terraform.
+- Diagnóstico de problemas, como a incompatibilidade das versões novas do OpenTelemetry com o .NET 9, que levou a fixar a versão 1.12.0.
+- Redação e revisão da documentação, e o script que gera os GIFs da demonstração.
+
+**Como o uso foi controlado**
+
+- **Decisões do autor:** a escolha do C# (por acordo com a área), as prioridades e o escopo (por exemplo, o vídeo ficou para depois) foram definidos pelo autor.
+- **Mudanças pequenas e revisáveis:** cada melhoria virou um pull request, aprovado e integrado pelo autor. A `main` é protegida e exige o check `build-test`.
+- **Validação por execução:** as mudanças foram testadas na stack local, com testes automatizados e o teste de integração, e não apenas lidas.
+- **Verificação independente:** o CI roda os mesmos testes em um ambiente limpo a cada push.
+
+**Cuidados e limites**
+
+- A saída da IA foi tratada como proposta: pode conter erros ou suposições que só a execução revela. Vários ajustes vieram de falhas reais encontradas nos testes.
+- Nenhuma credencial é usada ou versionada; as chaves e senhas do ambiente local são valores de demonstração (ver [Configuração](#-configuração)).
+- O código gerado deve ser lido e entendido antes de ser mantido; as decisões e os trade-offs estão registrados em [Decisões e trade-offs](#-decisões-e-trade-offs).
