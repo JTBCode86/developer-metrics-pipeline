@@ -1,0 +1,113 @@
+"""Gera os GIFs de demonstração do README (frontend e dashboard do Grafana).
+
+Pré-requisitos: stack no ar (`docker compose up --build -d`) e
+`pip install playwright pillow && python -m playwright install chromium`.
+Uso: python docs/demo/capture.py
+"""
+import io
+import pathlib
+import subprocess
+import time
+
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+OUT = pathlib.Path(__file__).resolve().parent.parent / "images"
+WIDTH, HEIGHT = 1100, 650
+
+
+class Recorder:
+    def __init__(self, page):
+        self.page = page
+        self.frames = []
+
+    def snap(self, hold=1):
+        image = Image.open(io.BytesIO(self.page.screenshot())).convert("RGB")
+        self.frames.extend([image] * hold)
+
+    def wait(self, seconds, step=0.25):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.snap()
+            time.sleep(step)
+
+    def save(self, name, frame_ms, colors=128):
+        OUT.mkdir(parents=True, exist_ok=True)
+        frames = [f.quantize(colors=colors, method=Image.Quantize.MEDIANCUT) for f in self.frames]
+        frames[0].save(
+            OUT / name, save_all=True, append_images=frames[1:],
+            duration=frame_ms, loop=0, optimize=True, disposal=2,
+        )
+        print(f"{name}: {len(frames)} frames")
+
+
+def frontend_demo(browser):
+    page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+    rec = Recorder(page)
+    page.goto("http://localhost:3000")
+    rec.wait(1)
+
+    page.click("input")
+    for character in "jean-dev":
+        page.keyboard.type(character)
+        rec.snap()
+    rec.snap(hold=3)
+    page.keyboard.press("Enter")
+    page.wait_for_selector("table")
+    rec.wait(2.5)
+
+    page.mouse.wheel(0, 400)
+    rec.wait(2)
+
+    page.mouse.wheel(0, -800)
+    page.fill("input", "")
+    for character in "sem-dados":
+        page.keyboard.type(character)
+        rec.snap()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("text=Nenhuma métrica")
+    rec.wait(2)
+    rec.save("frontend-demo.gif", frame_ms=250)
+    page.close()
+
+
+def send_traffic():
+    script = (
+        "for i in $(seq 1 90); do "
+        "id=$(cat /proc/sys/kernel/random/uuid); "
+        "awslocal sqs send-message --queue-url http://localhost:4566/000000000000/raw-events "
+        "--message-body \"{\\\"event_id\\\":\\\"$id\\\",\\\"developer_id\\\":\\\"dev-$((i%5))\\\","
+        "\\\"metric_type\\\":\\\"commits\\\",\\\"value\\\":3,\\\"repository\\\":\\\"demo/repo\\\","
+        "\\\"timestamp\\\":\\\"2026-11-30T10:00:00Z\\\"}\" >/dev/null; "
+        "if [ $((i%15)) -eq 0 ]; then awslocal sqs send-message "
+        "--queue-url http://localhost:4566/000000000000/raw-events "
+        "--message-body \"{\\\"event_id\\\":\\\"invalido\\\",\\\"metric_type\\\":\\\"commits\\\"}\" >/dev/null; fi; "
+        "sleep 0.4; done"
+    )
+    return subprocess.Popen(["docker", "compose", "exec", "-T", "localstack", "sh", "-c", script])
+
+
+def observability_demo(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 880})
+    rec = Recorder(page)
+    page.goto("http://localhost:3001/d/developer-metrics-pipeline?kiosk&from=now-5m&to=now&refresh=5s")
+    page.wait_for_selector("text=Serviços no ar", timeout=30000)
+    rec.wait(3, step=1)
+
+    traffic = send_traffic()
+    for _ in range(45):
+        rec.snap()
+        time.sleep(1.5)
+    traffic.wait(timeout=120)
+    OUT.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=OUT / "grafana-dashboard.png")
+    rec.save("observability-demo.gif", frame_ms=250, colors=96)
+    page.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        frontend_demo(browser)
+        observability_demo(browser)
+        browser.close()

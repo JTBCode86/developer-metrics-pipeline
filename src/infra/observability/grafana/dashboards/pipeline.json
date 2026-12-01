@@ -26,12 +26,15 @@
       "id": 3, "type": "stat", "title": "Falhas ao publicar no data lake",
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [
+        { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }, "overrides": [] },
       "targets": [{ "expr": "sum(aggregator_datalake_publish_failures_total)", "refId": "A" }]
     },
     {
       "id": 4, "type": "stat", "title": "Eventos persistidos",
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] },
       "targets": [{ "expr": "sum(aggregator_events_total{outcome=\"persisted\"})", "refId": "A" }]
     },
     {
