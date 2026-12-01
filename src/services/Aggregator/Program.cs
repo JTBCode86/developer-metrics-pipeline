@@ -22,9 +22,14 @@ builder.Logging.AddJsonConsole();
 builder.Services.AddDefaultAWSOptions(builder.Configuration.GetAWSOptions());
 builder.Services.AddAWSService<IAmazonDynamoDB>();
 builder.Services.AddAWSService<IAmazonSQS>();
-builder.Services.AddSingleton<IDeveloperMetricsRepository, DynamoDeveloperMetricsRepository>();
+builder.Services.AddSingleton<DynamoDeveloperMetricsRepository>();
+builder.Services.AddSingleton<IDeveloperMetricsRepository>(sp => sp.GetRequiredService<DynamoDeveloperMetricsRepository>());
+builder.Services.AddSingleton<IEventScanner>(sp => sp.GetRequiredService<DynamoDeveloperMetricsRepository>());
 if (builder.Configuration.GetValue("DataLake:Enabled", true))
+{
     builder.Services.AddSingleton<IDataLakePublisher, SqsDataLakePublisher>();
+    builder.Services.AddSingleton<ReconcileDataLakeUseCase>();
+}
 builder.Services.AddSingleton<IAmazonS3>(_ =>
 {
     var config = new AmazonS3Config { ForcePathStyle = true };
@@ -104,6 +109,34 @@ secured.MapGet("/lake/events", async (
     {
         logger.LogError(exception, "Falha ao consultar o data lake.");
         return Results.Json(new { message = "Data lake indisponível." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+secured.MapPost("/lake/reconcile", async (
+    DateOnly? from,
+    DateOnly? to,
+    bool? dry_run,
+    ReconcileDataLakeUseCase? useCase,
+    ILogger<ReconcileDataLakeUseCase> logger,
+    CancellationToken cancellationToken) =>
+{
+    if (useCase is null)
+        return Results.Json(new { message = "Data lake desabilitado." }, statusCode: StatusCodes.Status409Conflict);
+    if (from is null || to is null)
+        return Results.BadRequest(new { message = "Informe 'from' e 'to' no formato AAAA-MM-DD." });
+
+    try
+    {
+        return Results.Ok(await useCase.ExecuteAsync(from.Value, to.Value, dry_run ?? false, cancellationToken));
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { message = exception.Message });
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        logger.LogError(exception, "Falha ao reconciliar o data lake.");
+        return Results.Json(new { message = "Falha ao reconciliar o data lake." }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 });
 

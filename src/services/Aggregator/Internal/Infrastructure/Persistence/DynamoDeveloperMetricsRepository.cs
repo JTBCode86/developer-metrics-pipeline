@@ -3,10 +3,11 @@ using Aggregator.Internal.Domain;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace Aggregator.Internal.Infrastructure.Persistence
 {
-    public class DynamoDeveloperMetricsRepository : IDeveloperMetricsRepository
+    public class DynamoDeveloperMetricsRepository : IDeveloperMetricsRepository, IEventScanner
     {
         private readonly IAmazonDynamoDB _dynamoDb;
         private readonly string _eventsTableName;
@@ -119,6 +120,35 @@ namespace Aggregator.Internal.Infrastructure.Persistence
             } while (lastEvaluatedKey is { Count: > 0 });
 
             return events;
+        }
+
+        public async IAsyncEnumerable<ProcessedEvent> ScanAsync(
+            DateOnly from,
+            DateOnly to,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            // Os timestamps são gravados em ISO 8601 UTC, então a comparação de strings respeita a ordem cronológica.
+            Dictionary<string, AttributeValue>? lastEvaluatedKey = null;
+            do
+            {
+                var response = await _dynamoDb.ScanAsync(new ScanRequest
+                {
+                    TableName = _eventsTableName,
+                    FilterExpression = "#ts >= :start AND #ts < :end",
+                    ExpressionAttributeNames = new Dictionary<string, string> { ["#ts"] = "timestamp" },
+                    ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                    {
+                        [":start"] = new AttributeValue { S = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                        [":end"] = new AttributeValue { S = to.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }
+                    },
+                    ExclusiveStartKey = lastEvaluatedKey
+                }, cancellationToken);
+
+                foreach (var item in response.Items)
+                    yield return MapEvent(item);
+
+                lastEvaluatedKey = response.LastEvaluatedKey;
+            } while (lastEvaluatedKey is { Count: > 0 });
         }
 
         public async Task<DeveloperSummary?> GetDeveloperSummaryAsync(

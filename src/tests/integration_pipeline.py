@@ -41,6 +41,12 @@ def get_json(path, api_key=API_KEY):
         return None
 
 
+def post_json(path):
+    request = urllib.request.Request(f"http://localhost:5001{path}", method="POST", headers={"X-Api-Key": API_KEY})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
 def wait_for(description, check, timeout=120):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -144,6 +150,19 @@ def main():
     assert totals["commits"]["count"] == 2 and totals["commits"]["sum"] == 7, lake_result
     assert totals["review_time_minutes"]["sum"] == 60, lake_result
     assert get_json(f"{lake_path}&metric_type=commits")["matched"] == 2
+
+    lost_key = f"events/dt=2025-01-01/{event_id}.jsonl"
+    subprocess.run(
+        ["docker", "compose", "exec", "-T", "localstack", "awslocal", "s3", "rm", f"s3://developer-metrics-datalake/{lost_key}"],
+        check=True, capture_output=True,
+    )
+    assert datalake_object(event_id) is None, "object should have been removed from the lake"
+    reconcile = "/lake/reconcile?from=2025-01-01&to=2025-01-01"
+    dry = post_json(reconcile + "&dry_run=true")
+    assert dry["missing"] >= 1 and dry["republished"] == 0 and datalake_object(event_id) is None, dry
+    fixed = post_json(reconcile)
+    assert fixed["republished"] >= 1 and fixed["failed"] == 0, fixed
+    wait_for("reconciliation restores the missing data lake object", lambda: datalake_object(event_id) is not None)
 
     send("processed-events", dict(
         base, event_id=event_id, developer_id=other_developer, metric_type="commits",

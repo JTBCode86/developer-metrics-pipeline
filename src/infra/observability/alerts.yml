@@ -42,4 +42,4 @@ groups:
           severity: warning
         annotations:
           summary: "Falhas ao entregar eventos ao data lake"
-          description: "Há falhas ao publicar ou gravar eventos no data lake nos últimos 5 minutos; esses eventos não são reconciliados automaticamente."
+          description: "Há falhas ao publicar ou gravar eventos no data lake nos últimos 5 minutos; use POST /lake/reconcile para republicar os eventos que faltam."
