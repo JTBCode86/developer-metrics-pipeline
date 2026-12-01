@@ -76,6 +76,29 @@ services:
       - processor-service
       - aggregator-service
       - datalake-service
+      - alertmanager
+    networks:
+      - metrics_network
+
+  alertmanager:
+    container_name: metrics-alertmanager
+    image: prom/alertmanager:v0.27.0
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./src/infra/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    depends_on:
+      - alert-receiver
+    networks:
+      - metrics_network
+
+  # Receptor de demonstração: registra nos logs os alertas enviados pelo Alertmanager.
+  alert-receiver:
+    container_name: metrics-alert-receiver
+    image: mendhak/http-https-echo:34
+    environment:
+      - HTTP_PORT=8080
+      - DISABLE_REQUEST_LOGS=false
     networks:
       - metrics_network
 
