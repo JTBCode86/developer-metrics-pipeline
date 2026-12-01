@@ -42,7 +42,7 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 
 ## Demonstração
 
-**Usabilidade: consulta no front-end**
+**Usabilidade: portal com aba Sobre e consulta de desenvolvedor**
 
 ![Demonstração do front-end](docs/images/frontend-demo.gif)
 
@@ -118,7 +118,7 @@ flowchart LR
 | **Processor** | Consome `raw-events`, valida o contrato, enriquece (`processed_at`, `processor_id`) e publica em `processed-events`. | 5000 |
 | **Aggregator** | Consome `processed-events`, persiste evento e totais de forma idempotente e serve a API (inclusive a consulta ao data lake). | 5001 |
 | **DataLake** | Consome `datalake-events` e grava um objeto por evento no S3. | – |
-| **Front-end** | Interface de consulta com três abas, Desenvolvedor, Data lake e Observabilidade (React + Vite, servida por nginx com proxy para a API). | 3000 |
+| **Front-end** | Interface de consulta com quatro abas, Sobre, Desenvolvedor, Data lake e Observabilidade (React + Vite, servida por nginx com proxy para a API). | 3000 |
 | **Prometheus / Grafana / Alertmanager** | Coleta de métricas, dashboard provisionado e roteamento de alertas. | 9090 / 3001 / 9093 |
 | **Jaeger** | Recebe os traces (OTLP) e mostra o caminho de um evento pelos três serviços. | 16686 |
 | **LocalStack** | SQS, DynamoDB e S3 locais, provisionados por `init-aws.sh`. | 4566 |
@@ -198,8 +198,9 @@ curl -H "X-Api-Key: dev-api-key" http://localhost:5001/metrics/jean-dev/summary
 
 ### Front-end
 
-Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`, com três abas:
+Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`, com quatro abas:
 
+- **Sobre:** aba inicial, estática, com a descrição do projeto, o fluxo dos dados, o mapa do portal, as tecnologias e os links para o README e para os requisitos do case.
 - **Desenvolvedor:** busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados".
 - **Data lake:** consulta os eventos do S3 por período, desenvolvedor e métrica, com totais por métrica e a lista dos eventos. Os dados de exemplo são de 2026-05-19; há um atalho na tela para preencher esse dia.
 - **Observabilidade:** alertas ativos (lidos do Alertmanager a cada 15 s), links para Grafana, Jaeger, Prometheus e Alertmanager, e o dashboard do Grafana embutido (`GF_SECURITY_ALLOW_EMBEDDING`, acesso anônimo como Viewer). O nginx expõe `/alertmanager/*` apenas para leitura (GET). Os links e o iframe usam `localhost` no navegador, então fora do ambiente local seria preciso ajustar esses endereços.
@@ -304,7 +305,7 @@ dotnet test src/DeveloperMetricsPipeline.sln
 
 Os 49 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3, a API key e a consulta a ele (filtros, totais, limites).
 
-O front-end tem 11 testes (Vitest + Testing Library) para o cliente da API e as abas "Data lake" e "Observabilidade". Exigem Node 18+:
+O front-end tem 12 testes (Vitest + Testing Library) para o cliente da API e as abas "Sobre", "Data lake" e "Observabilidade". Exigem Node 18+:
 
 ```bash
 cd src/frontend && npm install && npm test
