@@ -9,6 +9,7 @@ using Aggregator.Internal.Infrastructure.Queue;
 using Aggregator.Internal.Infrastructure.Persistence;
 using Aggregator.Internal.Infrastructure.Storage;
 using Aggregator.Observability;
+using Aggregator.Security;
 using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -34,6 +35,7 @@ builder.Services.AddSingleton<IAmazonS3>(_ =>
     return new AmazonS3Client(config);
 });
 builder.Services.AddSingleton<IDataLakeReader, S3DataLakeReader>();
+builder.Services.AddSingleton<ApiKeyEndpointFilter>();
 builder.Services.AddSingleton<QueryDataLakeUseCase>();
 builder.Services.AddSingleton<ProcessProcessedEventUseCase>();
 builder.Services.AddSingleton<GetDeveloperEventsUseCase>();
@@ -49,7 +51,9 @@ app.UseSwaggerUI();
 app.UseHttpMetrics();
 app.MapMetrics();
 
-app.MapGet("/metrics/{developerId}", async (
+var secured = app.MapGroup("").AddEndpointFilter<ApiKeyEndpointFilter>();
+
+secured.MapGet("/metrics/{developerId}", async (
     string developerId,
     GetDeveloperEventsUseCase useCase,
     CancellationToken cancellationToken) =>
@@ -57,7 +61,7 @@ app.MapGet("/metrics/{developerId}", async (
     return Results.Ok(await useCase.ExecuteAsync(developerId, cancellationToken));
 });
 
-app.MapGet("/metrics/{developerId}/summary", async (
+secured.MapGet("/metrics/{developerId}/summary", async (
     string developerId,
     GetDeveloperSummaryUseCase useCase,
     CancellationToken cancellationToken) =>
@@ -69,7 +73,7 @@ app.MapGet("/metrics/{developerId}/summary", async (
     return Results.Ok(summary);
 });
 
-app.MapGet("/lake/events", async (
+secured.MapGet("/lake/events", async (
     DateOnly? from,
     DateOnly? to,
     string? developer_id,

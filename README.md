@@ -170,8 +170,10 @@ Exposta pelo Aggregator em `http://localhost:5001`.
 | GET | `/lake/events?from=&to=&developer_id=&metric_type=` | Consulta o data lake: totais por métrica e os eventos mais recentes do período. Ver [Data lake](#data-lake). |
 | GET | `/metrics` | Métricas Prometheus do serviço. |
 
+As rotas `/metrics/{developer_id}`, `/metrics/{developer_id}/summary` e `/lake/events` exigem o cabeçalho `X-Api-Key` (`401` sem ele). `/health` e `/metrics` ficam abertas, para sondas e para o Prometheus.
+
 ```bash
-curl http://localhost:5001/metrics/jean-dev/summary
+curl -H "X-Api-Key: dev-api-key" http://localhost:5001/metrics/jean-dev/summary
 ```
 
 ```json
@@ -192,13 +194,13 @@ Interface em React + Vite (`src/frontend`), servida por nginx em `http://localho
 - **Desenvolvedor:** busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados".
 - **Data lake:** consulta os eventos do S3 por período, desenvolvedor e métrica, com totais por métrica e a lista dos eventos. Os dados de exemplo são de 2026-05-19; há um atalho na tela para preencher esse dia.
 
-O nginx encaminha `/api/*` ao Aggregator. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
+O nginx encaminha `/api/*` ao Aggregator e injeta a `X-Api-Key`, de modo que a chave não vai para o navegador. Isso não autentica quem acessa o front-end; só protege a API contra acesso direto. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
 
 Desenvolvimento local (Node 18+, com o Compose ativo): `cd src/frontend && npm install && npm run dev` (porta 5173).
 
 ## Observabilidade
 
-Os três serviços expõem métricas Prometheus em `/metrics`. O Grafana (`http://localhost:3001`, acesso anônimo apenas para uso local) já traz o dashboard **Developer Metrics Pipeline**.
+Os três serviços expõem métricas Prometheus em `/metrics`. O Grafana (`http://localhost:3001`, leitura anônima como Viewer; login `admin` / `GRAFANA_ADMIN_PASSWORD` para editar) já traz o dashboard **Developer Metrics Pipeline**.
 
 ![Dashboard do Grafana](docs/images/grafana-dashboard.png)
 
@@ -259,7 +261,7 @@ O Aggregator expõe `GET /lake/events`, usado pela aba **Data lake** do front-en
 | `metric_type` | não | `commits`, `pull_requests` ou `review_time_minutes`. |
 
 ```bash
-curl "http://localhost:5001/lake/events?from=2026-05-19&to=2026-05-19&developer_id=jean-dev&metric_type=commits"
+curl -H "X-Api-Key: dev-api-key" "http://localhost:5001/lake/events?from=2026-05-19&to=2026-05-19&developer_id=jean-dev&metric_type=commits"
 ```
 
 A resposta traz `matched` (total de eventos), `totals` (contagem e soma por métrica) e `events` (os 200 mais recentes; `events_truncated` indica se houve corte; os totais sempre consideram todos os eventos encontrados). Parâmetros inválidos retornam `400` e falha de acesso ao S3 retorna `503`.
@@ -274,7 +276,7 @@ Na AWS real, o AWS Glue catalogaria as partições e o Athena consultaria os dad
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-Os 39 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3 e a consulta a ele (filtros, totais, limites).
+Os 45 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake, a leitura paginada do S3, a API key e a consulta a ele (filtros, totais, limites).
 
 O front-end tem 8 testes (Vitest + Testing Library) para o cliente da API e a aba "Data lake". Exigem Node 18+:
 
@@ -305,6 +307,11 @@ Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por va
 | `DatabaseSettings__*TableName` | Aggregator | Nomes das tabelas. |
 | `DataLake__Enabled` | Aggregator | Liga/desliga a publicação para o data lake. |
 | `DataLakeSettings__BucketName` | DataLake, Aggregator | Bucket de destino (escrita) e de consulta (leitura). |
+| `Auth__ApiKey` | Aggregator | Chave exigida no cabeçalho `X-Api-Key`. Se vazia, a API fica aberta. |
+| `API_KEY` | Compose | Define a chave para o Aggregator e para o nginx (padrão `dev-api-key`). |
+| `GRAFANA_ADMIN_PASSWORD` | Compose | Senha do usuário `admin` do Grafana (padrão `admin`). |
+
+Os padrões são só para desenvolvimento local; defina `API_KEY` e `GRAFANA_ADMIN_PASSWORD` no ambiente (ou num `.env`) para outros usos.
 
 ## Estrutura do repositório
 
@@ -331,5 +338,6 @@ Para regenerar os GIFs: `pip install playwright pillow && python -m playwright i
 - A consulta ao data lake lê objeto por objeto e filtra em memória (período máximo de 31 dias); em escala, deve passar a usar Athena sobre Parquet.
 - O reprocesso da DLQ é manual; um redrive automático (ou o `StartMessageMoveTask` do SQS na AWS real) seria um próximo passo.
 - Um objeto por evento no S3 não escala para grandes volumes; usar lotes (Firehose) e Parquet, com Glue e Athena.
-- Sem autenticação na API e sem traces distribuídos (OpenTelemetry) nem agregação de logs.
+- Sem traces distribuídos (OpenTelemetry) nem agregação de logs.
+- Autenticação por API key única e compartilhada, sem usuários, papéis nem rotação; em produção, usar OIDC/JWT e TLS.
 - Alertas sem Alertmanager: aparecem no Prometheus, mas não notificam ninguém.

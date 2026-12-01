@@ -1,10 +1,13 @@
 import http.client
 import json
+import os
 import subprocess
 import time
 import urllib.error
 import urllib.request
 import uuid
+
+API_KEY = os.environ.get("API_KEY", "dev-api-key")
 
 
 def aws(*args):
@@ -23,9 +26,11 @@ def send(queue, event):
     )
 
 
-def get_json(path):
+def get_json(path, api_key=API_KEY):
+    headers = {"X-Api-Key": api_key} if api_key else {}
     try:
-        with urllib.request.urlopen(f"http://localhost:5001{path}", timeout=5) as response:
+        request = urllib.request.Request(f"http://localhost:5001{path}", headers=headers)
+        with urllib.request.urlopen(request, timeout=5) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
         if error.code in (404, 503):
@@ -74,6 +79,14 @@ def datalake_object(event_id):
 
 def main():
     wait_for("API healthy", lambda: (get_json("/health") or {}).get("status") == "Healthy")
+
+    for key in (None, "wrong-key"):
+        try:
+            get_json("/metrics/anyone/summary", api_key=key)
+            raise AssertionError("API accepted a request without a valid key")
+        except urllib.error.HTTPError as error:
+            assert error.code == 401, f"expected 401, got {error.code}"
+    print("PASS: API rejects missing or wrong API key", flush=True)
 
     developer = "integration-" + uuid.uuid4().hex
     other_developer = developer + "-duplicate"
