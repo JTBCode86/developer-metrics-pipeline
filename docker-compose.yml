@@ -23,8 +23,9 @@ services:
           awslocal dynamodb describe-table --table-name events >/dev/null 2>&1 &&
           awslocal dynamodb describe-table --table-name developer_summary >/dev/null 2>&1
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 15s
+      retries: 12
+      start_period: 60s
     networks:
       - metrics_network
 
