@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fluxo de um evento pelo pipeline</title>
+<style>
+  body { margin: 0; background: #f5f5f5; font-family: system-ui, 'Segoe UI', Roboto, sans-serif; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<svg id="s" width="1200" height="660" viewBox="0 0 1200 660"></svg>
+<script>
+// Página usada por docs/demo/capture.py para gerar docs/images/flow-demo.gif.
+// A animação é determinística: setT(segundos) desenha o quadro daquele instante.
+const DURATION = 15.5;
+const W = 160, H = 70;
+const COLORS = {
+  queue: ['#e8eefc', '#003399'],
+  service: ['#fff4e6', '#ec7000'],
+  store: ['#e6f4ea', '#1b7a3a'],
+  dlq: ['#fdecea', '#c62828'],
+  ext: ['#ffffff', '#666666'],
+};
+const VALID = '#ec7000', INVALID = '#c62828';
+
+const nodes = {
+  producer: { x: 30, y: 110, kind: 'ext', title: 'Produtor', sub: 'eventos de métrica' },
+  raw: { x: 270, y: 110, kind: 'queue', title: 'raw-events', sub: 'fila SQS' },
+  processor: { x: 510, y: 110, kind: 'service', title: 'Processor', sub: 'valida e enriquece' },
+  processed: { x: 750, y: 110, kind: 'queue', title: 'processed-events', sub: 'fila SQS' },
+  aggregator: { x: 990, y: 110, kind: 'service', title: 'Aggregator', sub: 'idempotência e agregação' },
+  dlq: { x: 270, y: 260, kind: 'dlq', title: 'raw-events-dlq', sub: 'mensagens com falha' },
+  api: { x: 750, y: 260, kind: 'ext', title: 'API REST + portal', sub: 'consultas' },
+  dynamo: { x: 990, y: 260, kind: 'store', title: 'DynamoDB', sub: 'totais e eventos' },
+  lakeQueue: { x: 990, y: 410, kind: 'queue', title: 'datalake-events', sub: 'fila SQS' },
+  lake: { x: 750, y: 410, kind: 'service', title: 'DataLake', sub: 'grava no S3' },
+  s3: { x: 510, y: 410, kind: 'store', title: 'S3', sub: 'data lake (.jsonl)' },
+};
+
+const A = 145, B = 295, C = 445; // centros verticais das três linhas
+const edges = [
+  [[190, A], [270, A]],
+  [[430, A], [510, A]],
+  [[670, A], [750, A]],
+  [[910, A], [990, A]],
+  [[350, 180], [350, 260]],
+  [[1070, 180], [1070, 260]],
+  [[1150, A], [1178, A], [1178, C], [1150, C]],
+  [[990, C], [910, C]],
+  [[750, C], [670, C]],
+  [[990, B], [910, B]],
+];
+
+// Cada pacote percorre um caminho entre t0 e t1 (segundos).
+const packets = [
+  { path: edges[0], t0: 0.0, t1: 1.0, c: VALID, to: 'raw' },
+  { path: edges[1], t0: 1.2, t1: 2.2, c: VALID, to: 'processor' },
+  { path: edges[2], t0: 2.8, t1: 3.6, c: VALID, to: 'processed' },
+  { path: edges[3], t0: 3.8, t1: 4.8, c: VALID, to: 'aggregator' },
+  { path: edges[5], t0: 5.2, t1: 6.0, c: VALID, to: 'dynamo' },
+  { path: edges[6], t0: 5.2, t1: 7.0, c: VALID, to: 'lakeQueue' },
+  { path: edges[7], t0: 7.2, t1: 8.0, c: VALID, to: 'lake' },
+  { path: edges[8], t0: 8.2, t1: 9.0, c: VALID, to: 's3' },
+  { path: edges[0], t0: 9.8, t1: 10.8, c: INVALID, to: 'raw' },
+  { path: edges[1], t0: 11.0, t1: 11.8, c: INVALID, to: 'processor' },
+  { path: edges[4], t0: 13.0, t1: 14.0, c: INVALID, to: 'dlq' },
+];
+
+const badges = [
+  { node: 'processor', text: '✔ válido', t0: 2.2, t1: 2.8, c: '#1b7a3a' },
+  { node: 'aggregator', text: 'evento novo', t0: 4.8, t1: 5.5, c: '#1b7a3a' },
+  { node: 'processor', text: '✕ inválido', t0: 11.8, t1: 12.9, c: INVALID },
+];
+
+const captions = [
+  [0.0, 1.2, '① Um evento de métrica chega à fila raw-events (SQS).'],
+  [1.2, 2.8, '② O Processor consome a mensagem e valida o contrato.'],
+  [2.8, 3.8, '③ O evento validado e enriquecido vai para processed-events.'],
+  [3.8, 5.2, '④ O Aggregator consome o evento e confere a idempotência.'],
+  [5.2, 7.2, '⑤ Grava os totais no DynamoDB e publica o evento em datalake-events.'],
+  [7.2, 9.8, '⑥ O DataLake grava um objeto por evento no S3. A API e o portal consultam o DynamoDB.'],
+  [9.8, 11.8, '⑦ Um evento inválido entra pelo mesmo caminho...'],
+  [11.8, 15.5, '⑧ ...falha na validação e, após 3 tentativas, o SQS o move para a DLQ (reprocesso por redrive).'],
+];
+
+const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+
+function pointAt(path, u) {
+  const lengths = [];
+  let total = 0;
+  for (let i = 1; i < path.length; i++) {
+    const len = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    lengths.push(len);
+    total += len;
+  }
+  let remaining = u * total;
+  for (let i = 0; i < lengths.length; i++) {
+    if (remaining <= lengths[i] || i === lengths.length - 1) {
+      const k = lengths[i] === 0 ? 0 : Math.min(remaining / lengths[i], 1);
+      return [
+        path[i][0] + (path[i + 1][0] - path[i][0]) * k,
+        path[i][1] + (path[i + 1][1] - path[i][1]) * k,
+      ];
+    }
+    remaining -= lengths[i];
+  }
+  return path[path.length - 1];
+}
+
+const esc = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+function setT(t) {
+  const glow = {};
+  for (const p of packets) {
+    if (t >= p.t1 && t < p.t1 + 1.0) glow[p.to] = p.c;
+  }
+
+  let svg = `
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#9aa0a6"/>
+      </marker>
+    </defs>
+    <rect width="1200" height="660" fill="#f5f5f5"/>
+    <rect width="1200" height="64" fill="#003399"/>
+    <rect y="64" width="1200" height="4" fill="#ec7000"/>
+    <text x="30" y="41" font-size="24" font-weight="700" fill="#fff">Fluxo de um evento pelo pipeline</text>
+    <circle cx="880" cy="36" r="8" fill="${VALID}"/><text x="896" y="42" font-size="15" fill="#fff">evento válido</text>
+    <circle cx="1030" cy="36" r="8" fill="${INVALID}"/><text x="1046" y="42" font-size="15" fill="#fff">evento inválido</text>`;
+
+  for (const e of edges) {
+    const points = e.map((q) => q.join(',')).join(' ');
+    svg += `<polyline points="${points}" fill="none" stroke="#9aa0a6" stroke-width="3" marker-end="url(#arrow)"/>`;
+  }
+  // API consulta o DynamoDB: seta do DynamoDB para a API é a de "leitura"
+  svg += `<text x="950" y="${B - 12}" font-size="13" fill="#666" text-anchor="middle">lê</text>`;
+
+  for (const [id, n] of Object.entries(nodes)) {
+    const [fill, stroke] = COLORS[n.kind];
+    const glowColor = glow[id];
+    const filter = glowColor ? `stroke="${glowColor}" stroke-width="5"` : `stroke="${stroke}" stroke-width="2.5"`;
+    if (glowColor) {
+      svg += `<rect x="${n.x - 6}" y="${n.y - 6}" width="${W + 12}" height="${H + 12}" rx="14" fill="${glowColor}" opacity="0.18"/>`;
+    }
+    svg += `<rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="10" fill="${fill}" ${filter}/>
+      <text x="${n.x + W / 2}" y="${n.y + 30}" font-size="16" font-weight="700" fill="#222" text-anchor="middle">${esc(n.title)}</text>
+      <text x="${n.x + W / 2}" y="${n.y + 51}" font-size="12.5" fill="#555" text-anchor="middle">${esc(n.sub)}</text>`;
+  }
+
+  for (const b of badges) {
+    if (t >= b.t0 && t < b.t1) {
+      const n = nodes[b.node];
+      svg += `<rect x="${n.x + 20}" y="${n.y - 34}" width="${W - 40}" height="26" rx="13" fill="${b.c}"/>
+        <text x="${n.x + W / 2}" y="${n.y - 16}" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">${esc(b.text)}</text>`;
+    }
+  }
+
+  for (const p of packets) {
+    if (t >= p.t0 && t < p.t1) {
+      const [x, y] = pointAt(p.path, ease((t - p.t0) / (p.t1 - p.t0)));
+      svg += `<circle cx="${x}" cy="${y}" r="16" fill="${p.c}" opacity="0.25"/>
+        <circle cx="${x}" cy="${y}" r="9" fill="${p.c}" stroke="#fff" stroke-width="2"/>`;
+    }
+  }
+
+  const caption = captions.find(([a, b]) => t >= a && t < b) || captions[captions.length - 1];
+  svg += `<rect x="30" y="560" width="1140" height="64" rx="10" fill="#fff" stroke="#e0e0e0"/>
+    <text x="600" y="600" font-size="19" fill="#003399" font-weight="600" text-anchor="middle">${esc(caption[2])}</text>`;
+
+  document.getElementById('s').innerHTML = svg;
+}
+
+window.DURATION = DURATION;
+setT(0);
+</script>
+</body>
+</html>
