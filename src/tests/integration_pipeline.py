@@ -138,6 +138,21 @@ def main():
     wait_for("processed-events DLQ receives invalid events, including missing value", lambda: dlq_count("processed-events-dlq") >= 2)
     assert get_json(f"/metrics/{developer}/summary") == summary
 
+    redrive_developer = "redrive-" + uuid.uuid4().hex
+    send("raw-events-dlq", dict(
+        base, developer_id=redrive_developer, event_id=str(uuid.uuid4()), metric_type="commits", value=3,
+    ))
+    result = subprocess.run(
+        ["docker", "compose", "exec", "-T", "localstack", "bash", "/scripts/redrive-dlq.sh", "raw-events-dlq"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Reenviadas" in result.stdout, result.stdout
+    wait_for(
+        "message redriven from the DLQ is processed",
+        lambda: (get_json(f"/metrics/{redrive_developer}/summary") or {}).get("total_commits") == 3,
+    )
+
 
 if __name__ == "__main__":
     main()
