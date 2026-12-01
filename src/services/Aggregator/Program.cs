@@ -1,11 +1,13 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Amazon.Extensions.NETCore.Setup;
+using Amazon.S3;
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using Aggregator.Internal.Application;
 using Aggregator.Internal.Infrastructure.Queue;
 using Aggregator.Internal.Infrastructure.Persistence;
+using Aggregator.Internal.Infrastructure.Storage;
 using Aggregator.Observability;
 using Prometheus;
 
@@ -20,6 +22,19 @@ builder.Services.AddAWSService<IAmazonSQS>();
 builder.Services.AddSingleton<IDeveloperMetricsRepository, DynamoDeveloperMetricsRepository>();
 if (builder.Configuration.GetValue("DataLake:Enabled", true))
     builder.Services.AddSingleton<IDataLakePublisher, SqsDataLakePublisher>();
+builder.Services.AddSingleton<IAmazonS3>(_ =>
+{
+    var config = new AmazonS3Config { ForcePathStyle = true };
+    var serviceUrl = builder.Configuration["AWS:ServiceURL"];
+    if (!string.IsNullOrWhiteSpace(serviceUrl))
+        config.ServiceURL = serviceUrl;
+    else
+        config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(builder.Configuration["AWS:Region"] ?? "us-east-1");
+
+    return new AmazonS3Client(config);
+});
+builder.Services.AddSingleton<IDataLakeReader, S3DataLakeReader>();
+builder.Services.AddSingleton<QueryDataLakeUseCase>();
 builder.Services.AddSingleton<ProcessProcessedEventUseCase>();
 builder.Services.AddSingleton<GetDeveloperEventsUseCase>();
 builder.Services.AddSingleton<GetDeveloperSummaryUseCase>();
@@ -52,6 +67,33 @@ app.MapGet("/metrics/{developerId}/summary", async (
         return Results.NotFound(new { message = "Resumo não encontrado." });
 
     return Results.Ok(summary);
+});
+
+app.MapGet("/lake/events", async (
+    DateOnly? from,
+    DateOnly? to,
+    string? developer_id,
+    string? metric_type,
+    QueryDataLakeUseCase useCase,
+    ILogger<QueryDataLakeUseCase> logger,
+    CancellationToken cancellationToken) =>
+{
+    if (from is null || to is null)
+        return Results.BadRequest(new { message = "Informe 'from' e 'to' no formato AAAA-MM-DD." });
+
+    try
+    {
+        return Results.Ok(await useCase.ExecuteAsync(from.Value, to.Value, developer_id, metric_type, cancellationToken));
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { message = exception.Message });
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        logger.LogError(exception, "Falha ao consultar o data lake.");
+        return Results.Json(new { message = "Data lake indisponível." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 });
 
 app.MapGet("/health", async (

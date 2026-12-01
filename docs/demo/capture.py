@@ -1,4 +1,4 @@
-"""Gera os GIFs de demonstração do README (frontend e dashboard do Grafana).
+"""Gera os GIFs de demonstração do README (front-end, data lake e dashboard do Grafana).
 
 Pré-requisitos: stack no ar (`docker compose up --build -d`) e
 `pip install playwright pillow && python -m playwright install chromium`.
@@ -71,6 +71,32 @@ def frontend_demo(browser):
     page.close()
 
 
+def datalake_demo(browser):
+    page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+    rec = Recorder(page)
+    page.goto("http://localhost:3000")
+    page.click("text=Data lake")
+    rec.wait(1.5)
+
+    page.click("text=Usar o dia dos dados de exemplo")
+    rec.snap(hold=4)
+    page.click("text=Consultar")
+    page.wait_for_selector("table")
+    rec.wait(3)
+
+    page.click("input[placeholder=todos]")
+    for character in "jean-dev":
+        page.keyboard.type(character)
+        rec.snap()
+    page.select_option("select", "commits")
+    rec.snap(hold=3)
+    page.click("text=Consultar")
+    page.wait_for_selector("text=2 evento(s)")
+    rec.wait(3)
+    rec.save("datalake-demo.gif", frame_ms=250)
+    page.close()
+
+
 def send_traffic():
     script = (
         "for i in $(seq 1 90); do "
@@ -109,5 +135,6 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         frontend_demo(browser)
+        datalake_demo(browser)
         observability_demo(browser)
         browser.close()

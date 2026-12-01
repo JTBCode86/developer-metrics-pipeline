@@ -106,6 +106,15 @@ def main():
     lake_event = datalake_object(event_id)
     assert lake_event["developer_id"] == developer and lake_event["value"] == 7, lake_event
 
+    lake_path = f"/lake/events?from=2025-01-01&to=2025-01-01&developer_id={developer}"
+    wait_for("data lake query API returns all 4 events",
+             lambda: (get_json(lake_path) or {}).get("matched") == 4)
+    lake_result = get_json(lake_path)
+    totals = {total["metric_type"]: total for total in lake_result["totals"]}
+    assert totals["commits"]["count"] == 2 and totals["commits"]["sum"] == 7, lake_result
+    assert totals["review_time_minutes"]["sum"] == 60, lake_result
+    assert get_json(f"{lake_path}&metric_type=commits")["matched"] == 2
+
     send("processed-events", dict(
         base, event_id=event_id, developer_id=other_developer, metric_type="commits",
         value=100, timestamp="2025-02-01T10:00:00Z",

@@ -35,7 +35,7 @@ O pipeline recebe eventos brutos em uma fila, valida e enriquece cada um, agrega
 - Idempotência por `event_id`: entregas duplicadas não alteram os totais.
 - Agregação por desenvolvedor no DynamoDB e API REST (Swagger).
 - Encerramento gracioso: o trabalho já aceito é concluído antes de parar.
-- Data lake em S3, front-end React e observabilidade com Prometheus e Grafana.
+- Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus e Grafana.
 - CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
 
 ## Demonstração
@@ -43,6 +43,10 @@ O pipeline recebe eventos brutos em uma fila, valida e enriquece cada um, agrega
 **Usabilidade: consulta no front-end**
 
 ![Demonstração do front-end](docs/images/frontend-demo.gif)
+
+**Consulta ao data lake: filtros por período, desenvolvedor e métrica sobre os eventos gravados no S3**
+
+![Demonstração da consulta ao data lake](docs/images/datalake-demo.gif)
 
 **Observabilidade: dashboard do Grafana durante uma carga de eventos** (acelerado; os eventos inválidos aparecem nas DLQs)
 
@@ -85,6 +89,7 @@ flowchart LR
     AGG -->|"evento novo (melhor esforço)"| LAKEQ[("SQS datalake-events")]
     LAKEQ --> LAKE["DataLake worker"]
     LAKE --> S3[("S3<br/>events/dt=AAAA-MM-DD/")]
+    S3 -. "leitura (GET /lake/events)" .-> AGG
     LAKEQ -. "3 falhas" .-> LAKEDLQ[("datalake-events-dlq")]
     AGG --> API["API REST /metrics"]
     UI["Front-end React + nginx"] -->|/api| API
@@ -99,9 +104,9 @@ flowchart LR
 | Componente | Responsabilidade | Porta local |
 |---|---|---|
 | **Processor** | Consome `raw-events`, valida o contrato, enriquece (`processed_at`, `processor_id`) e publica em `processed-events`. | 5000 |
-| **Aggregator** | Consome `processed-events`, persiste evento e totais de forma idempotente e serve a API. | 5001 |
+| **Aggregator** | Consome `processed-events`, persiste evento e totais de forma idempotente e serve a API (inclusive a consulta ao data lake). | 5001 |
 | **DataLake** | Consome `datalake-events` e grava um objeto por evento no S3. | – |
-| **Front-end** | Interface de consulta (React + Vite, servida por nginx com proxy para a API). | 3000 |
+| **Front-end** | Interface de consulta com duas abas, Desenvolvedor e Data lake (React + Vite, servida por nginx com proxy para a API). | 3000 |
 | **Prometheus / Grafana** | Coleta de métricas e dashboard provisionado. | 9090 / 3001 |
 | **LocalStack** | SQS, DynamoDB e S3 locais, provisionados por `init-aws.sh`. | 4566 |
 
@@ -141,6 +146,7 @@ flowchart LR
 | **Data lake assíncrono e de melhor esforço** | Falha no lake não derruba o fluxo principal; o caminho analítico fica desacoplado. | Se a publicação falhar, o evento não chega ao lake (sem reconciliação automática). |
 | **S3 em JSON Lines particionado por data, um objeto por evento** | Simples, legível e idempotente (chave = `event_id`). | Muitos arquivos pequenos; em produção, usar lotes/Firehose e Parquet. |
 | **Métricas Prometheus + Grafana** | Padrão aberto, simples de executar local, dashboard versionado. | Sem traces e sem agregação de logs (logs ficam em JSON no stdout). |
+| **Consulta ao data lake pela API, sem Athena** | Permite explorar o lake na demo, sem expor credenciais ao navegador nem depender de serviços AWS fora do LocalStack gratuito. | A API lista e lê os objetos da partição um a um: só serve para volumes pequenos, por isso o período é limitado a 31 dias. Em produção, o mesmo endpoint consultaria o Athena sobre Parquet. |
 | **Front-end com proxy nginx** | Sem CORS e sem expor a URL do backend ao navegador. | Mais um container; o front-end é opcional. |
 | **LocalStack** | Ambiente reproduzível, sem conta AWS. | Diferenças pontuais em relação à AWS real (por exemplo, timing do SQS). |
 | **C# em vez de Go** | Decisão da área. | Imagens .NET são maiores que binários Go. |
@@ -156,6 +162,7 @@ Exposta pelo Aggregator em `http://localhost:5001`.
 | GET | `/metrics/{developer_id}` | Eventos persistidos do desenvolvedor. |
 | GET | `/metrics/{developer_id}/summary` | Totais de commits e PRs, média de review, eventos processados e última atividade. `404` se não houver dados. |
 | GET | `/health` | Verifica a fila SQS e as tabelas DynamoDB (`503` se indisponível). |
+| GET | `/lake/events?from=&to=&developer_id=&metric_type=` | Consulta o data lake: totais por métrica e os eventos mais recentes do período. Ver [Data lake](#data-lake). |
 | GET | `/metrics` | Métricas Prometheus do serviço. |
 
 ```bash
@@ -175,7 +182,12 @@ curl http://localhost:5001/metrics/jean-dev/summary
 
 ### Front-end
 
-Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`. Busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados". O nginx encaminha `/api/*` ao Aggregator. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
+Interface em React + Vite (`src/frontend`), servida por nginx em `http://localhost:3000`, com duas abas:
+
+- **Desenvolvedor:** busca um desenvolvedor (por exemplo, `jean-dev`) e mostra o resumo e a lista de eventos, com estados de carregamento, erro e "sem dados".
+- **Data lake:** consulta os eventos do S3 por período, desenvolvedor e métrica, com totais por métrica e a lista dos eventos. Os dados de exemplo são de 2026-05-19; há um atalho na tela para preencher esse dia.
+
+O nginx encaminha `/api/*` ao Aggregator. As cores seguem a paleta do Itaú (variáveis CSS em `src/frontend/src/styles.css`); o logotipo não é usado.
 
 Desenvolvimento local (Node 18+, com o Compose ativo): `cd src/frontend && npm install && npm run dev` (porta 5173).
 
@@ -207,6 +219,24 @@ Os eventos persistidos alimentam um data lake em S3 para análise histórica:
 docker compose exec localstack awslocal s3 ls s3://developer-metrics-datalake/events/ --recursive
 ```
 
+### Consulta
+
+O Aggregator expõe `GET /lake/events`, usado pela aba **Data lake** do front-end:
+
+| Parâmetro | Obrigatório | Descrição |
+|---|---|---|
+| `from`, `to` | sim | Período (`AAAA-MM-DD`, UTC, inclusivo), de no máximo 31 dias. |
+| `developer_id` | não | Filtra por desenvolvedor. |
+| `metric_type` | não | `commits`, `pull_requests` ou `review_time_minutes`. |
+
+```bash
+curl "http://localhost:5001/lake/events?from=2026-05-19&to=2026-05-19&developer_id=jean-dev&metric_type=commits"
+```
+
+A resposta traz `matched` (total de eventos), `totals` (contagem e soma por métrica) e `events` (os 200 mais recentes; `events_truncated` indica se houve corte; os totais sempre consideram todos os eventos encontrados). Parâmetros inválidos retornam `400` e falha de acesso ao S3 retorna `503`.
+
+O serviço lê cada partição `dt=` do período e filtra em memória, o que basta para a demonstração. Para análise em escala, use Glue e Athena sobre Parquet.
+
 Na AWS real, o AWS Glue catalogaria as partições e o Athena consultaria os dados.
 
 ## Testes e CI
@@ -215,7 +245,7 @@ Na AWS real, o AWS Glue catalogaria as partições e o Athena consultaria os dad
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-Os 32 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers e o data lake.
+Os 37 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake e a consulta a ele (filtros, totais, limites).
 
 O **teste de integração** exercita o fluxo real (SQS → Processor → Aggregator → DynamoDB → API → S3), duplicatas com conteúdo diferente e as DLQs. Suba uma stack limpa e execute:
 
@@ -239,7 +269,7 @@ Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por va
 | `WorkerSettings__Count` | Processor | Workers concorrentes (padrão 4). |
 | `DatabaseSettings__*TableName` | Aggregator | Nomes das tabelas. |
 | `DataLake__Enabled` | Aggregator | Liga/desliga a publicação para o data lake. |
-| `DataLakeSettings__BucketName` | DataLake | Bucket de destino. |
+| `DataLakeSettings__BucketName` | DataLake, Aggregator | Bucket de destino (escrita) e de consulta (leitura). |
 
 ## Estrutura do repositório
 
@@ -247,7 +277,7 @@ Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por va
 src/
   services/
     Processor/    # validação e enriquecimento
-    Aggregator/   # idempotência, agregação, API e métricas
+    Aggregator/   # idempotência, agregação, API, consulta ao data lake e métricas
     DataLake/     # exportação para S3
   frontend/       # React + Vite + nginx
   infra/          # LocalStack (init-aws.sh) e observabilidade (Prometheus, Grafana)
@@ -263,6 +293,7 @@ Para regenerar os GIFs: `pip install playwright pillow && python -m playwright i
 ## Limitações e próximos passos
 
 - Se a publicação para o data lake falhar, não há reconciliação automática do evento.
+- A consulta ao data lake lê objeto por objeto e filtra em memória (período máximo de 31 dias); em escala, deve passar a usar Athena sobre Parquet.
 - DLQs exigem reprocesso manual; um job de redrive seria um próximo passo.
 - Um objeto por evento no S3 não escala para grandes volumes; usar lotes (Firehose) e Parquet, com Glue e Athena.
 - Sem autenticação na API e sem traces distribuídos (OpenTelemetry) nem agregação de logs.
