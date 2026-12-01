@@ -15,6 +15,8 @@ LocalStack SQS (raw-events)
 
 Eventos com falha permanecem na fila para novas tentativas com backoff exponencial. As políticas SQS redirecionam mensagens após três recebimentos para `raw-events-dlq` ou `processed-events-dlq`. A gravação do evento e a atualização dos totais usam uma transação DynamoDB; o `event_id` impede que uma entrega duplicada altere os totais novamente.
 
+A atualização de `last_activity` ocorre depois da transação. Se ela falhar, a mensagem é repetida e o Aggregator usa o evento já persistido para recuperar a data, mesmo que a mensagem duplicada contenha dados diferentes.
+
 O código de cada serviço está separado por responsabilidades: `Internal/Domain` contém o modelo e as regras de domínio; `Internal/Application` contém os casos de uso e as abstrações de repositório; `Internal/Infrastructure/Queue` implementa o consumo de SQS; e o Aggregator implementa o acesso ao DynamoDB em `Internal/Infrastructure/Persistence`. `Program.cs` configura a injeção de dependências e os endpoints HTTP.
 
 ## Pré-requisitos e execução
@@ -35,6 +37,8 @@ Para encerrar, use `Ctrl+C`. O Processor conclui o trabalho já recebido antes d
 ```bash
 docker compose down
 ```
+
+Os serviços têm até 45 segundos para encerrar o processamento aceito; o Compose aguarda até 60 segundos antes de forçar o encerramento. Se as dependências não responderem dentro desse prazo, o SQS poderá entregar novamente as mensagens não confirmadas.
 
 ## API
 
@@ -59,7 +63,9 @@ Execute os testes localmente:
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-O workflow **CI** em `.github/workflows/ci.yml` roda em pull requests para `main` e em pushes para qualquer branch; ele executa os testes .NET e valida/builda os serviços Docker.
+Para executar o teste integrado, suba uma stack limpa com `docker compose up --build -d` e execute `python src/tests/integration_pipeline.py`. Ele publica mensagens de teste e aguarda a agregação, duplicatas e ambas as DLQs. Requer Python 3 e Docker Compose; não use uma stack com dados que deseje preservar.
+
+O workflow **CI** em `.github/workflows/ci.yml` roda em pull requests para `main` e em pushes para qualquer branch; ele executa os testes .NET, valida e constrói as imagens Docker e testa o fluxo com LocalStack.
 
 Para proteger `main` nas configurações do GitHub, exija pull request e o check `build-test`, bloqueie force pushes e exclusão da branch. Se houver outro colaborador disponível, também é recomendável exigir pelo menos uma aprovação de review.
 

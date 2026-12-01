@@ -36,3 +36,17 @@ jobs:
 
       - name: Build service images
         run: docker compose build
+
+      - name: Start services
+        run: docker compose up -d
+
+      - name: Test pipeline with LocalStack
+        run: python3 src/tests/integration_pipeline.py
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop services
+        if: always()
+        run: docker compose down

@@ -23,13 +23,15 @@ services:
           awslocal dynamodb describe-table --table-name events >/dev/null 2>&1 &&
           awslocal dynamodb describe-table --table-name developer_summary >/dev/null 2>&1
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 15s
+      retries: 12
+      start_period: 60s
     networks:
       - metrics_network
 
   processor-service:
     container_name: metrics-processor
+    stop_grace_period: 60s
     build:
       context: .  # Agora o Docker vê a raiz (src/ e tests/)
       dockerfile: src/services/Processor/Dockerfile
@@ -52,6 +54,7 @@ services:
 
   aggregator-service:
     container_name: metrics-aggregator
+    stop_grace_period: 60s
     build:
       context: .  # Agora o Docker vê a raiz (src/ e tests/)
       dockerfile: src/services/Aggregator/Dockerfile
