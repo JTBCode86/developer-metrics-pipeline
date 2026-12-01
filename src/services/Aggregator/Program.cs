@@ -1,63 +1,80 @@
-using Aggregator;
-using Aggregator.Internal.Domain;
 using Amazon.DynamoDBv2;
-using Amazon.DynamoDBv2.DataModel; 
-using Amazon.DynamoDBv2.DocumentModel;
+using Amazon.DynamoDBv2.Model;
 using Amazon.Extensions.NETCore.Setup;
 using Amazon.SQS;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Amazon.SQS.Model;
+using Aggregator.Internal.Application;
+using Aggregator.Internal.Infrastructure.Queue;
+using Aggregator.Internal.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Registro de Serviços da AWS (LocalStack)
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole();
+builder.Services.AddDefaultAWSOptions(builder.Configuration.GetAWSOptions());
 builder.Services.AddAWSService<IAmazonDynamoDB>();
-builder.Services.AddScoped<IDynamoDBContext, DynamoDBContext>();
 builder.Services.AddAWSService<IAmazonSQS>();
-
-// 2. Registro do Worker que consome o SQS (seu código existente)
+builder.Services.AddSingleton<IDeveloperMetricsRepository, DynamoDeveloperMetricsRepository>();
+builder.Services.AddSingleton<ProcessProcessedEventUseCase>();
+builder.Services.AddSingleton<GetDeveloperEventsUseCase>();
+builder.Services.AddSingleton<GetDeveloperSummaryUseCase>();
 builder.Services.AddHostedService<Worker>();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+app.UseSwagger();
+app.UseSwaggerUI();
 
-// GET /metrics/{developerId}
-app.MapGet("/metrics/{developerId}", async (string developerId, IDynamoDBContext dbContext) =>
+app.MapGet("/metrics/{developerId}", async (
+    string developerId,
+    GetDeveloperEventsUseCase useCase,
+    CancellationToken cancellationToken) =>
 {
-    var conditions = new List<ScanCondition>
-    {
-        new ScanCondition("DeveloperId", ScanOperator.Equal, developerId)
-    };
-
-    var events = await dbContext.ScanAsync<ProcessedEvent>(conditions).GetRemainingAsync();
-    return Results.Ok(events);
+    return Results.Ok(await useCase.ExecuteAsync(developerId, cancellationToken));
 });
 
-// GET /metrics/{developerId}/summary
-app.MapGet("/metrics/{developerId}/summary", async (string developerId, IDynamoDBContext dbContext) =>
+app.MapGet("/metrics/{developerId}/summary", async (
+    string developerId,
+    GetDeveloperSummaryUseCase useCase,
+    CancellationToken cancellationToken) =>
 {
-    var summary = await dbContext.LoadAsync<DeveloperSummary>(developerId);
+    var summary = await useCase.ExecuteAsync(developerId, cancellationToken);
+    if (summary is null)
+        return Results.NotFound(new { message = "Resumo nÃ£o encontrado." });
 
-    if (summary == null)
-        return Results.NotFound(new { message = "Resumo não encontrado." });
-
-    // Cálculo da média na hora da leitura
-    double avgReviewTime = summary.EventsProcessed > 0
-        ? summary.TotalReviewTimeSum / summary.EventsProcessed
-        : 0;
-
-    // Retorno customizado (Polimento)
-    return Results.Ok(new
-    {
-        developer_id = summary.DeveloperId,
-        total_commits = summary.TotalCommits,
-        total_pull_requests = summary.TotalPullRequests,
-        avg_review_time_minutes = Math.Round(avgReviewTime, 2),
-        last_activity = summary.LastActivity
-    });
+    return Results.Ok(summary);
 });
 
-// GET /health
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
+app.MapGet("/health", async (
+    IAmazonSQS sqsClient,
+    IAmazonDynamoDB dbClient,
+    IConfiguration configuration,
+    ILogger<Worker> logger,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        await sqsClient.GetQueueUrlAsync(new GetQueueUrlRequest
+        {
+            QueueName = configuration["QueueSettings:ProcessedEventsQueueName"] ?? "processed-events"
+        }, cancellationToken);
+        await dbClient.DescribeTableAsync(new DescribeTableRequest
+        {
+            TableName = configuration["DatabaseSettings:EventsTableName"] ?? "events"
+        }, cancellationToken);
+        await dbClient.DescribeTableAsync(new DescribeTableRequest
+        {
+            TableName = configuration["DatabaseSettings:DeveloperSummaryTableName"] ?? "developer_summary"
+        }, cancellationToken);
+
+        return Results.Ok(new { status = "Healthy" });
+    }
+    catch (Exception exception)
+    {
+        logger.LogError(exception, "Health check falhou ao acessar SQS ou DynamoDB.");
+        return Results.Json(new { status = "Unhealthy" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
 
 app.Run();
