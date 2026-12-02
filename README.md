@@ -23,9 +23,10 @@ Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de pr
 8. [💾 Data lake](#-data-lake)
 9. [✅ Testes e CI](#-testes-e-ci)
 10. [🔧 Configuração](#-configuração)
-11. [📁 Estrutura do repositório](#-estrutura-do-repositório)
-12. [🚧 Limitações e próximos passos](#-limitações-e-próximos-passos)
-13. [🤖 Uso de IA no desenvolvimento](#-uso-de-ia-no-desenvolvimento)
+11. [🏭 Possível implantação em produção](#-possível-implantação-em-produção)
+12. [📁 Estrutura do repositório](#-estrutura-do-repositório)
+13. [🚧 Limitações e próximos passos](#-limitações-e-próximos-passos)
+14. [🤖 Uso de IA no desenvolvimento](#-uso-de-ia-no-desenvolvimento)
 
 ## 🔭 Visão geral
 
@@ -252,7 +253,7 @@ O Alertmanager ([`alertmanager.yml`](src/infra/observability/alertmanager.yml)) 
 
 Os serviços exportam traces via OpenTelemetry (OTLP) para o Jaeger (`http://localhost:16686`). O contexto W3C (`traceparent`) viaja nos atributos das mensagens SQS, então um evento aparece como **um único trace** passando por `processor` → `aggregator` → `datalake` (spans `process raw-event`, `aggregate processed-event` e `write datalake-event`, com a tag `event_id`). Para achar um evento, busque no Jaeger pelo serviço `processor` e pela tag `event_id=<id>`. O teste de integração verifica que o trace atravessa os três serviços.
 
-Eventos inseridos diretamente na fila (seed, redrive) não trazem contexto; o trace começa no Processor. Os pacotes OpenTelemetry estão fixados na 1.12.0: versões mais novas puxam `System.Diagnostics.DiagnosticSource` 10 e derrubam serviços no runtime .NET 9. O aviso NU1902 do restore refere-se a falhas do exportador OTLP que exigem retry em disco ou um coletor malicioso, cenários que este projeto não usa; a atualização acompanha a migração para .NET 10.
+Eventos inseridos diretamente na fila (seed, redrive) não trazem contexto; o trace começa no Processor. Os pacotes OpenTelemetry estão fixados na 1.12.0: versões mais novas testadas puxaram `System.Diagnostics.DiagnosticSource` 10 e causaram falhas no runtime .NET 9. O restore informa o aviso de segurança [NU1902 no exportador OTLP](https://github.com/advisories/GHSA-4625-4j76-fww9); avaliar a exposição e atualizar ou mitigar a dependência antes de uma implantação em produção.
 
 ### Reprocessar a DLQ
 
@@ -311,13 +312,13 @@ A resposta traz `events_in_database`, `events_in_lake`, `missing`, `republished`
 dotnet test src/DeveloperMetricsPipeline.sln
 ```
 
-Os 54 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), encerramento gracioso dos workers, o data lake (escrita e leitura paginada no S3), a API key e a consulta a ele (filtros, totais, limites).
+Os 74 testes cobrem validação do contrato, regras de agregação, idempotência (inclusive reparo de `last_activity`), workers e falhas de filas, consultas paginadas ao DynamoDB, o data lake (escrita e leitura paginada no S3), a API key e a consulta a ele (filtros, totais, limites).
 
-**Cobertura (.NET):** cerca de 62% das linhas (Processor 77%, Aggregator 65%, DataLake 26%). Os `Program.cs` (apenas montagem da aplicação) ficam fora da medição, e os workers e adaptadores de SQS/S3 são exercitados pelo teste de integração, que não entra nesse número. O CI mede a cobertura a cada execução, publica o resumo na página do job, anexa o `coverage.cobertura.xml` como artefato, atualiza o badge do topo do README (a cada push na `main`, gravando um JSON na branch `badges`, lido pelo shields.io) e falha se as linhas ficarem abaixo de 60%. Para medir localmente:
+**Cobertura (.NET):** nas medições locais, 97,1% das linhas e aproximadamente 85% dos ramos (linhas: Processor 98,2%, Aggregator 97,0%, DataLake 95,7%). A meta do CI é **95% das linhas no total**, não de ramos nem por serviço. Os `Program.cs` (montagem da aplicação) continuam fora da medição; o teste de integração e os testes do front-end são separados e não entram nesse número. O CI publica o resumo e o `coverage.cobertura.xml`, e atualiza o badge a cada push bem-sucedido na `main`. Para medir localmente, use um diretório de resultados novo:
 
 ```bash
-dotnet test src/DeveloperMetricsPipeline.sln --settings src/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
-python src/tests/coverage_summary.py coverage
+dotnet test src/DeveloperMetricsPipeline.sln --configuration Release --settings src/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage-nova
+python src/tests/coverage_summary.py coverage-nova --min-line 95
 ```
 
 O front-end tem 12 testes (Vitest + Testing Library) para o cliente da API e as abas "Sobre", "Data lake" e "Observabilidade". Exigem Node 18+:
@@ -335,7 +336,7 @@ python src/tests/integration_pipeline.py
 
 Não use uma stack com dados que deseje preservar.
 
-O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET com cobertura (mínimo de 60%), testes do front-end, validação do Terraform, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
+O workflow `.github/workflows/ci.yml` (check `build-test`) roda em pull requests para `main` e em pushes: testes .NET com cobertura (mínimo de 95% de linhas), testes do front-end, validação do Terraform, validação do Compose, build das imagens, subida da stack e teste de integração. A branch `main` é protegida: exige pull request e o check `build-test`, e bloqueia force push e exclusão.
 
 ## 🔧 Configuração
 
@@ -355,6 +356,17 @@ Os valores padrão ficam nos `appsettings.json`; o Compose os sobrescreve por va
 | `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT` | Processor, Aggregator, DataLake | Nome do serviço e endpoint OTLP (Jaeger) dos traces. |
 
 Os padrões são só para desenvolvimento local; defina `API_KEY` e `GRAFANA_ADMIN_PASSWORD` no ambiente (ou num `.env`) para outros usos.
+
+## 🏭 Possível implantação em produção
+
+Este é um **roteiro proposto, não validado em uma conta AWS real**. O Compose, o LocalStack e suas credenciais, senhas, acesso anônimo ao Grafana e webhook são apenas para demonstração; não representam uma configuração pronta para produção. Antes de qualquer implantação:
+
+1. **Planejamento:** definir conta, região, ambientes isolados, responsáveis, requisitos de disponibilidade, retenção, privacidade, conformidade e orçamento; estimar custos de SQS, DynamoDB, S3, rede e computação.
+2. **Infraestrutura:** revisar e ampliar o Terraform. Ele provisiona apenas filas/DLQs, tabelas e bucket; ainda faltam computação, rede, IAM e gerenciamento de chaves. Configurar estado remoto com criptografia, controle de acesso e bloqueio concorrente, revisar o plano e aplicar inicialmente em homologação.
+3. **Identidade e rede:** usar roles IAM de menor privilégio para cada serviço, gerenciar segredos em um serviço apropriado e habilitar TLS, rede privada e proteção dos endpoints. Substituir a API key compartilhada por autenticação e autorização adequadas; o proxy do front-end não autentica usuários. Proteger também Swagger, métricas e ferramentas de observabilidade.
+4. **Serviços:** escolher registry e orquestrador, publicar imagens versionadas e configurar escalabilidade e probes. Os `appsettings.json` do Processor e Aggregator apontam para LocalStack: ajustar a configuração efetiva `AWS:ServiceURL` para não usar esse endpoint, definir a região e usar credenciais temporárias por role. Validar também a configuração dos clientes S3 e das URLs do front-end no ambiente escolhido.
+5. **Operação:** configurar coleta segura de logs, métricas e traces, alertas para uma equipe real, backups e testes de restauração, políticas de retenção e procedimentos para DLQs e reconciliação do data lake. Avaliar o custo e as limitações das consultas atuais em escala.
+6. **Liberação:** corrigir ou mitigar vulnerabilidades conhecidas, incluindo o aviso do exportador OTLP, e executar testes de integração, carga, segurança e recuperação em homologação. Planejar implantação gradual, monitoramento e rollback antes de liberar o tráfego.
 
 ## 📁 Estrutura do repositório
 
@@ -384,11 +396,9 @@ cd src/infra/terraform
 terraform init
 # Contra o LocalStack (com a stack no ar):
 terraform apply -var use_localstack=true
-# Contra uma conta AWS real (use um nome de bucket único):
-terraform apply -var datalake_bucket_name=<nome-unico>
 ```
 
-Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mesmo LocalStack falharia por nomes duplicados; use uma instância separada ou `docker compose down -v` antes. O CI executa `terraform fmt -check` e `terraform validate`. O estado é local (sem backend remoto) e não há IAM, KMS nem rede, pois o escopo é a infraestrutura de dados.
+Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mesmo LocalStack falharia por nomes duplicados; use uma instância separada ou `docker compose down -v` antes. O CI executa `terraform fmt -check` e `terraform validate`. Embora o provider possa ser configurado para AWS real, isso não foi validado neste projeto e pode gerar custos. O estado é local (sem backend remoto) e não há IAM, KMS nem rede, pois o escopo é a infraestrutura de dados; veja o [roteiro de produção](#-possível-implantação-em-produção).
 
 ## 🚧 Limitações e próximos passos
 
