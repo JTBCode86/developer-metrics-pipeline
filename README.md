@@ -1,11 +1,11 @@
 # Developer Metrics Pipeline
 
 [![CI](https://github.com/JTBCode86/developer-metrics-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/JTBCode86/developer-metrics-pipeline/actions/workflows/ci.yml)
-![.NET 9](https://img.shields.io/badge/.NET-9-512BD4)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 [![Cobertura](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FJTBCode86%2Fdeveloper-metrics-pipeline%2Fbadges%2Fcoverage.json)](https://github.com/JTBCode86/developer-metrics-pipeline/actions/workflows/ci.yml)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de produtividade de desenvolvedores (commits, pull requests e tempo de review). Escrito em **C# / .NET 9** e executado localmente com **Docker Compose** e **LocalStack** (SQS, DynamoDB e S3).
+Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de produtividade de desenvolvedores (commits, pull requests e tempo de review). Escrito em **C# / .NET 10 LTS** e executado localmente com **Docker Compose** e **LocalStack** (SQS, DynamoDB e S3).
 
 > **Requisitos do case:** [src/case-entrevista-desenvolvedor-pleno.md](src/case-entrevista-desenvolvedor-pleno.md)
 >
@@ -63,7 +63,7 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 
 ## 🚀 Início rápido
 
-Pré-requisitos: Docker Desktop com Docker Compose. O .NET 9 SDK e o Python 3 só são necessários para rodar testes localmente.
+Pré-requisitos: Docker Desktop com Docker Compose. O .NET 10 SDK e o Python 3 só são necessários para rodar testes localmente.
 
 ```bash
 docker compose up --build
@@ -74,6 +74,8 @@ O LocalStack cria filas, DLQs, tabelas e bucket e carrega 20 mensagens de exempl
 ### Imagens no GitHub Container Registry
 
 O workflow [`publish-packages.yml`](.github/workflows/publish-packages.yml) publica imagens versionadas do Processor, Aggregator, DataLake e front-end no GHCR para releases estáveis cujo commit está na `main` e passou no CI. Para uma release já existente, execute o workflow manualmente pela `main` e informe sua tag, por exemplo `v1.0.2`. A publicação das quatro imagens é independente: confira o resultado de cada job se uma falhar.
+
+As imagens `v1.0.2` foram publicadas antes da migração e continuam usando .NET 9. Após integrar esta atualização, publique uma nova release estável para gerar imagens baseadas em .NET 10; nos comandos abaixo, substitua `v1.0.2` pela nova tag.
 
 Após a publicação e a liberação de acesso aos pacotes, as imagens podem ser obtidas com:
 
@@ -268,7 +270,7 @@ O Alertmanager ([`alertmanager.yml`](src/infra/observability/alertmanager.yml)) 
 
 Os serviços exportam traces via OpenTelemetry (OTLP) para o Jaeger (`http://localhost:16686`). O contexto W3C (`traceparent`) viaja nos atributos das mensagens SQS, então um evento aparece como **um único trace** passando por `processor` → `aggregator` → `datalake` (spans `process raw-event`, `aggregate processed-event` e `write datalake-event`, com a tag `event_id`). Para achar um evento, busque no Jaeger pelo serviço `processor` e pela tag `event_id=<id>`. O teste de integração verifica que o trace atravessa os três serviços.
 
-Eventos inseridos diretamente na fila (seed, redrive) não trazem contexto; o trace começa no Processor. Os pacotes OpenTelemetry estão fixados na 1.12.0: versões mais novas testadas puxaram `System.Diagnostics.DiagnosticSource` 10 e causaram falhas no runtime .NET 9. O restore informa o aviso de segurança [NU1902 no exportador OTLP](https://github.com/advisories/GHSA-4625-4j76-fww9); avaliar a exposição e atualizar ou mitigar a dependência antes de uma implantação em produção.
+Eventos inseridos diretamente na fila (seed, redrive) não trazem contexto; o trace começa no Processor. Os pacotes OpenTelemetry estão alinhados na versão 1.21.0. A migração para .NET 10 removeu a restrição de compatibilidade com `System.Diagnostics.DiagnosticSource` 10 que havia exigido fixar a versão 1.12.0 no runtime .NET 9.
 
 ### Reprocessar a DLQ
 
@@ -433,7 +435,7 @@ Este projeto foi desenvolvido com o apoio de um assistente de IA (GitHub Copilot
 
 - Auditoria do projeto contra os requisitos do case e levantamento das lacunas.
 - Implementação de código (C#, React, scripts), testes unitários e de integração, Docker Compose, CI e Terraform.
-- Diagnóstico de problemas, como a incompatibilidade das versões novas do OpenTelemetry com o .NET 9, que levou a fixar a versão 1.12.0.
+- Migração dos serviços e dos testes para .NET 10 LTS, incluindo atualização das imagens Docker, do CI e dos pacotes OpenTelemetry.
 - Redação e revisão da documentação, e o script que gera os GIFs da demonstração.
 
 **Como o uso foi controlado**
