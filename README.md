@@ -14,17 +14,17 @@ Pipeline orientado a eventos que coleta, valida, agrega e expõe métricas de pr
 ## Sumário
 
 1. [🔭 Visão geral](#-visão-geral)
-2. [🎬 Demonstração](#-demonstração)
-3. [🚀 Início rápido](#-início-rápido)
-4. [🧩 Arquitetura](#-arquitetura)
-5. [🧠 Decisões e trade-offs](#-decisões-e-trade-offs)
-6. [🔌 Uso: API e front-end](#-uso-api-e-front-end)
-7. [📈 Observabilidade](#-observabilidade)
-8. [💾 Data lake](#-data-lake)
-9. [✅ Testes e CI](#-testes-e-ci)
-10. [🔧 Configuração](#-configuração)
-11. [🏭 Possível implantação em produção](#-possível-implantação-em-produção)
-12. [📁 Estrutura do repositório](#-estrutura-do-repositório)
+2. [📁 Estrutura do repositório](#-estrutura-do-repositório)
+3. [🎬 Demonstração](#-demonstração)
+4. [🚀 Início rápido](#-início-rápido)
+5. [🧩 Arquitetura](#-arquitetura)
+6. [🧠 Decisões e trade-offs](#-decisões-e-trade-offs)
+7. [🔌 Uso: API e front-end](#-uso-api-e-front-end)
+8. [📈 Observabilidade](#-observabilidade)
+9. [💾 Data lake](#-data-lake)
+10. [✅ Testes e CI](#-testes-e-ci)
+11. [🔧 Configuração](#-configuração)
+12. [🏭 Possível implantação em produção](#-possível-implantação-em-produção)
 13. [🚧 Limitações e próximos passos](#-limitações-e-próximos-passos)
 14. [🤖 Uso de IA no desenvolvimento](#-uso-de-ia-no-desenvolvimento)
 
@@ -42,6 +42,38 @@ Os requisitos do desafio estão descritos em [src/case-entrevista-desenvolvedor-
 - Encerramento gracioso: o trabalho já aceito é concluído antes de parar.
 - Data lake em S3 com consulta por período, desenvolvedor e métrica (API e front-end), além de front-end React e observabilidade com Prometheus, Grafana, regras de alerta e traces distribuídos (OpenTelemetry/Jaeger).
 - CI com testes unitários e teste de integração ponta a ponta; `main` protegida.
+
+## 📁 Estrutura do repositório
+
+```text
+src/
+  services/
+    Processor/    # validação e enriquecimento
+    Aggregator/   # idempotência, agregação, API, consulta ao data lake e métricas
+    DataLake/     # exportação para S3
+  frontend/       # React + Vite + nginx
+  infra/          # LocalStack (init-aws.sh), Terraform e observabilidade (Prometheus, Grafana, Jaeger)
+  scripts/        # seed de eventos e redrive de DLQ
+  tests/          # testes unitários (.NET) e de integração (Python)
+docs/             # imagens da demonstração e script que as gera
+```
+
+Cada serviço segue a mesma organização: `Internal/Domain` (modelo e regras), `Internal/Application` (casos de uso e abstrações) e `Internal/Infrastructure` (SQS, DynamoDB, S3).
+
+Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar; aceita escolher demos, por exemplo `portal-observability`, que para e reinicia o Processor). O GIF do fluxo (`python docs/demo/capture.py flow`) não precisa da stack no ar.
+
+### Infraestrutura como código (Terraform)
+
+Além do `init-aws.sh` (usado pelo Compose), a mesma infraestrutura está descrita em Terraform em [`src/infra/terraform`](src/infra/terraform): as 3 filas com suas DLQs e a política de redrive (`maxReceiveCount = 3`), o bucket do data lake (versionamento, criptografia e bloqueio de acesso público) e as tabelas `events` e `developer_summary` (com recuperação point-in-time).
+
+```bash
+cd src/infra/terraform
+terraform init
+# Contra o LocalStack (com a stack no ar):
+terraform apply -var use_localstack=true
+```
+
+Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mesmo LocalStack falharia por nomes duplicados; use uma instância separada ou `docker compose down -v` antes. O CI executa `terraform fmt -check` e `terraform validate`. Embora o provider possa ser configurado para AWS real, isso não foi validado neste projeto e pode gerar custos. O estado é local (sem backend remoto) e não há IAM, KMS nem rede, pois o escopo é a infraestrutura de dados; veja o [roteiro de produção](#-possível-implantação-em-produção).
 
 ## 🎬 Demonstração
 
@@ -384,38 +416,6 @@ Este é um **roteiro proposto, não validado em uma conta AWS real**. O Compose,
 4. **Serviços:** escolher registry e orquestrador, publicar imagens versionadas e configurar escalabilidade e probes. Os `appsettings.json` do Processor e Aggregator apontam para LocalStack: ajustar a configuração efetiva `AWS:ServiceURL` para não usar esse endpoint, definir a região e usar credenciais temporárias por role. Validar também a configuração dos clientes S3 e das URLs do front-end no ambiente escolhido.
 5. **Operação:** configurar coleta segura de logs, métricas e traces, alertas para uma equipe real, backups e testes de restauração, políticas de retenção e procedimentos para DLQs e reconciliação do data lake. Avaliar o custo e as limitações das consultas atuais em escala.
 6. **Liberação:** corrigir ou mitigar vulnerabilidades conhecidas, incluindo o aviso do exportador OTLP, e executar testes de integração, carga, segurança e recuperação em homologação. Planejar implantação gradual, monitoramento e rollback antes de liberar o tráfego.
-
-## 📁 Estrutura do repositório
-
-```text
-src/
-  services/
-    Processor/    # validação e enriquecimento
-    Aggregator/   # idempotência, agregação, API, consulta ao data lake e métricas
-    DataLake/     # exportação para S3
-  frontend/       # React + Vite + nginx
-  infra/          # LocalStack (init-aws.sh), Terraform e observabilidade (Prometheus, Grafana, Jaeger)
-  scripts/        # seed de eventos e redrive de DLQ
-  tests/          # testes unitários (.NET) e de integração (Python)
-docs/             # imagens da demonstração e script que as gera
-```
-
-Cada serviço segue a mesma organização: `Internal/Domain` (modelo e regras), `Internal/Application` (casos de uso e abstrações) e `Internal/Infrastructure` (SQS, DynamoDB, S3).
-
-Para regenerar os GIFs: `pip install playwright pillow && python -m playwright install chromium && python docs/demo/capture.py` (com a stack no ar; aceita escolher demos, por exemplo `portal-observability`, que para e reinicia o Processor). O GIF do fluxo (`python docs/demo/capture.py flow`) não precisa da stack no ar.
-
-### Infraestrutura como código (Terraform)
-
-Além do `init-aws.sh` (usado pelo Compose), a mesma infraestrutura está descrita em Terraform em [`src/infra/terraform`](src/infra/terraform): as 3 filas com suas DLQs e a política de redrive (`maxReceiveCount = 3`), o bucket do data lake (versionamento, criptografia e bloqueio de acesso público) e as tabelas `events` e `developer_summary` (com recuperação point-in-time).
-
-```bash
-cd src/infra/terraform
-terraform init
-# Contra o LocalStack (com a stack no ar):
-terraform apply -var use_localstack=true
-```
-
-Como o Compose já cria esses recursos via `init-aws.sh`, o `apply` contra o mesmo LocalStack falharia por nomes duplicados; use uma instância separada ou `docker compose down -v` antes. O CI executa `terraform fmt -check` e `terraform validate`. Embora o provider possa ser configurado para AWS real, isso não foi validado neste projeto e pode gerar custos. O estado é local (sem backend remoto) e não há IAM, KMS nem rede, pois o escopo é a infraestrutura de dados; veja o [roteiro de produção](#-possível-implantação-em-produção).
 
 ## 🚧 Limitações e próximos passos
 
