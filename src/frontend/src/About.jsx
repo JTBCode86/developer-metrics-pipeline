@@ -14,7 +14,7 @@ const TABS = [
 ];
 
 const STACK = [
-  'C# / .NET 9',
+  'C# / .NET 10 LTS',
   'SQS, DynamoDB e S3 (LocalStack)',
   'Docker Compose',
   'Prometheus, Grafana e Alertmanager',
