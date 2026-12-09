@@ -71,6 +71,21 @@ docker compose up --build
 
 O LocalStack cria filas, DLQs, tabelas e bucket e carrega 20 mensagens de exemplo (inclui eventos inválidos e duplicados).
 
+### Imagens no GitHub Container Registry
+
+O workflow [`publish-packages.yml`](.github/workflows/publish-packages.yml) publica imagens versionadas do Processor, Aggregator, DataLake e front-end no GHCR para releases estáveis cujo commit está na `main` e passou no CI. Para uma release já existente, execute o workflow manualmente pela `main` e informe sua tag, por exemplo `v1.0.2`. A publicação das quatro imagens é independente: confira o resultado de cada job se uma falhar.
+
+Após a publicação e a liberação de acesso aos pacotes, as imagens podem ser obtidas com:
+
+```bash
+docker pull ghcr.io/jtbcode86/developer-metrics-pipeline/processor:v1.0.2
+docker pull ghcr.io/jtbcode86/developer-metrics-pipeline/aggregator:v1.0.2
+docker pull ghcr.io/jtbcode86/developer-metrics-pipeline/datalake:v1.0.2
+docker pull ghcr.io/jtbcode86/developer-metrics-pipeline/frontend:v1.0.2
+```
+
+Novos pacotes podem ser privados por padrão; para acesso público sem autenticação, altere a visibilidade de cada pacote nas configurações do GitHub. O Compose padrão continua construindo as imagens localmente e precisa dos demais serviços e arquivos de configuração do repositório.
+
 | Serviço | URL |
 |---|---|
 | Front-end | http://localhost:3000 |
